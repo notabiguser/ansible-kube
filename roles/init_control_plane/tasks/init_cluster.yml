@@ -1,0 +1,33 @@
+---
+- name: Check if the cluster is already initialized
+  ansible.builtin.stat:
+    path: /etc/kubernetes/admin.conf
+  register: init_control_plane_admin_conf
+
+- name: Start kube-vip
+  ansible.builtin.include_role:
+    name: kube_vip
+  vars:
+    kube_vip_kubeconfig: /etc/kubernetes/super-admin.conf
+  when: not init_control_plane_admin_conf.stat.exists
+
+- name: Get kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: init_control_plane_kubeadm_version
+  changed_when: false
+  check_mode: false
+
+- name: Write kubeadm config
+  ansible.builtin.template:
+    src: kubeadm-config.j2
+    dest: /etc/kubernetes/kubeadm-config.yaml
+    mode: "0600"
+
+- name: Init cluster
+  ansible.builtin.command: kubeadm init --config /etc/kubernetes/kubeadm-config.yaml
+  args:
+    creates: /etc/kubernetes/admin.conf
+
+- name: Switch kube-vip to admin.conf
+  ansible.builtin.include_role:
+    name: kube_vip

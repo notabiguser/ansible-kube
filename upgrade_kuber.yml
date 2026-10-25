@@ -1,0 +1,36 @@
+---
+- name: Change the package repository
+  hosts: kube_cluster
+  become: true
+  roles:
+    - node
+
+- name: Upgrade the first control plane
+  hosts: kube_masters[0]
+  become: true
+  roles:
+    - upgrade_first_control_plane
+
+- name: Upgrade other control planes
+  hosts: kube_masters[1:]
+  become: true
+  serial: 1
+  roles:
+    - upgrade_control_plane
+
+- name: Upgrade workers
+  hosts: kube_workers
+  become: true
+  serial: 1
+  roles:
+    - upgrade_worker
+
+- name: Check cluster
+  hosts: kube_masters[0]
+  become: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Wait for all nodes to be ready
+      ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=5m
+      changed_when: false

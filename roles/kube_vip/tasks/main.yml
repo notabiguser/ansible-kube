@@ -1,0 +1,12 @@
+---
+- name: Create static pod manifests directory
+  ansible.builtin.file:
+    path: /etc/kubernetes/manifests
+    state: directory
+    mode: "0755"
+
+- name: Write kube-vip static pod manifest
+  ansible.builtin.template:
+    src: kube-vip.j2
+    dest: /etc/kubernetes/manifests/kube-vip.yaml
+    mode: "0600"

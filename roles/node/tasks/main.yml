@@ -1,0 +1,9 @@
+---
+- name: Swap
+  ansible.builtin.import_tasks: disable_swap.yml
+
+- name: Sysctl
+  ansible.builtin.import_tasks: enable_ip_forwarding.yml
+
+- name: Packages
+  ansible.builtin.import_tasks: install_packages.yml

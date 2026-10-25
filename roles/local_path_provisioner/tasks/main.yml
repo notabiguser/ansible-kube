@@ -1,0 +1,22 @@
+---
+- name: Check if local-path-provisioner is installed
+  ansible.builtin.command: kubectl get storageclass local-path
+  register: local_path_provisioner_storageclass
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install local-path-provisioner
+  when: local_path_provisioner_storageclass.rc != 0
+  block:
+    - name: Apply local-path-provisioner manifest
+      ansible.builtin.command: >-
+        kubectl apply -f
+        https://raw.githubusercontent.com/rancher/local-path-provisioner/{{ local_path_provisioner_version }}/deploy/local-path-storage.yaml
+      changed_when: true
+
+    - name: Make local-path the default storage class
+      ansible.builtin.command: >-
+        kubectl patch storageclass local-path
+        -p '{"metadata": {"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+      changed_when: true

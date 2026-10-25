@@ -1,0 +1,41 @@
+---
+- name: Check if cilium CLI is installed
+  ansible.builtin.stat:
+    path: /usr/local/bin/cilium
+  register: init_control_plane_cilium_cli
+
+- name: Install cilium CLI
+  when: not init_control_plane_cilium_cli.stat.exists
+  block:
+    - name: Download cilium CLI
+      ansible.builtin.get_url:
+        url: https://github.com/cilium/cilium-cli/releases/latest/download/cilium-linux-amd64.tar.gz
+        checksum: sha256:https://github.com/cilium/cilium-cli/releases/latest/download/cilium-linux-amd64.tar.gz.sha256sum
+        dest: /tmp/cilium-linux-amd64.tar.gz
+        mode: "0644"
+
+    - name: Unpack cilium CLI
+      ansible.builtin.unarchive:
+        src: /tmp/cilium-linux-amd64.tar.gz
+        dest: /usr/local/bin
+        remote_src: true
+
+- name: Cilium
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  block:
+    - name: Check if Cilium is installed
+      ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system
+      register: init_control_plane_cilium
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install Cilium
+      ansible.builtin.command: >-
+        cilium install --version {{ cilium_version }}
+        --set kubeProxyReplacement=true
+        --set k8sServiceHost={{ kube_vip_address }}
+        --set k8sServicePort=6443
+      when: init_control_plane_cilium.rc != 0
+      changed_when: true

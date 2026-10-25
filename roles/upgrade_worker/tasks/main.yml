@@ -1,0 +1,72 @@
+---
+- name: Get kubelet version
+  ansible.builtin.command: kubelet --version
+  register: upgrade_worker_kubelet_version
+  changed_when: false
+  check_mode: false
+
+- name: Skip upgraded node
+  ansible.builtin.meta: end_host
+  when: ("v" + kube_version + ".") in upgrade_worker_kubelet_version.stdout
+
+- name: Unhold kubeadm and kubectl
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: install
+  loop:
+    - kubeadm
+    - kubectl
+
+- name: Upgrade kubeadm and kubectl
+  ansible.builtin.apt:
+    name:
+      - "kubeadm={{ kube_version }}.*"
+      - "kubectl={{ kube_version }}.*"
+    update_cache: true
+
+- name: Hold kubeadm and kubectl
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop:
+    - kubeadm
+    - kubectl
+
+- name: Upgrade the node
+  ansible.builtin.command: kubeadm upgrade node
+  changed_when: true
+
+- name: Drain the node
+  ansible.builtin.command: kubectl drain {{ inventory_hostname }} --ignore-daemonsets
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: true
+
+- name: Unhold kubelet
+  ansible.builtin.dpkg_selections:
+    name: kubelet
+    selection: install
+
+- name: Upgrade kubelet
+  ansible.builtin.apt:
+    name: "kubelet={{ kube_version }}.*"
+    update_cache: true
+
+- name: Hold kubelet
+  ansible.builtin.dpkg_selections:
+    name: kubelet
+    selection: hold
+
+- name: Restart kubelet
+  ansible.builtin.systemd_service:
+    name: kubelet
+    state: restarted
+    daemon_reload: true
+
+- name: Uncordon the node
+  ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: true

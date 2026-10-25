@@ -1,0 +1,9 @@
+---
+kube_version: "1.36"
+
+kube_vip_version: "v1.3.1"
+kube_vip_address: "192.168.1.100"
+
+cilium_version: "1.20.4"
+
+local_path_provisioner_version: "v0.0.37"

@@ -1,0 +1,56 @@
+---
+- name: Copy Kubernetes repository key
+  ansible.builtin.copy:
+    src: kubernetes.asc
+    dest: /etc/apt/keyrings/kubernetes.asc
+    mode: "0644"
+
+- name: Add Kubernetes repository
+  ansible.builtin.deb822_repository:
+    name: kubernetes
+    types: deb
+    uris: "https://mirror.yandex.ru/mirrors/pkgs.k8s.io/core/stable/v{{ kube_version }}/deb/"
+    suites: /
+    signed_by: /etc/apt/keyrings/kubernetes.asc
+    state: present
+
+- name: Install containerd and Kubernetes packages
+  ansible.builtin.apt:
+    name:
+      - containerd
+      - kubelet
+      - kubeadm
+      - kubectl
+    state: present
+    update_cache: true
+
+- name: Hold Kubernetes packages
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop:
+    - kubelet
+    - kubeadm
+    - kubectl
+
+- name: Create containerd config directory
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: Configure containerd
+  ansible.builtin.copy:
+    dest: /etc/containerd/config.toml
+    content: |
+      version = 3
+
+      [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+        SystemdCgroup = true
+    mode: "0644"
+  notify: Restart containerd
+
+- name: Enable kubelet
+  ansible.builtin.service:
+    name: kubelet
+    enabled: true

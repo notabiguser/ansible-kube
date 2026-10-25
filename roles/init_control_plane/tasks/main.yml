@@ -1,0 +1,9 @@
+---
+- name: Kubeadm init
+  ansible.builtin.import_tasks: init_cluster.yml
+
+- name: Kubeconfig
+  ansible.builtin.import_tasks: copy_kubeconfig.yml
+
+- name: Cilium
+  ansible.builtin.import_tasks: install_cilium.yml

@@ -1,0 +1,19 @@
+---
+- name: Reset cluster
+  hosts: kube_cluster
+  become: true
+  tasks:
+    - name: Reset the node
+      ansible.builtin.command: kubeadm reset --force
+      args:
+        removes: /etc/kubernetes/kubelet.conf
+
+    - name: Remove CNI configuration
+      ansible.builtin.file:
+        path: /etc/cni/net.d
+        state: absent
+
+    - name: Remove kubeconfig of {{ ansible_user }}
+      ansible.builtin.file:
+        path: /home/{{ ansible_user }}/.kube
+        state: absent
