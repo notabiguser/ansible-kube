@@ -24,14 +24,6 @@
   roles:
     - join_worker
 
-- name: Install storage
-  hosts: kube_masters[0]
-  become: true
-  environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
-  roles:
-    - local_path_provisioner
-
 - name: Check cluster
   hosts: kube_masters[0]
   become: true
@@ -44,8 +36,4 @@
 
     - name: Wait for all nodes to be ready
       ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=5m
-      changed_when: false
-
-    - name: Wait for local-path-provisioner to be ready
-      ansible.builtin.command: kubectl wait --for=condition=Available deployment/local-path-provisioner --namespace local-path-storage --timeout=5m
       changed_when: false

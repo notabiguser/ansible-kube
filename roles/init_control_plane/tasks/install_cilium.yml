@@ -32,10 +32,6 @@
       check_mode: false
 
     - name: Install Cilium
-      ansible.builtin.command: >-
-        cilium install --version {{ cilium_version }}
-        --set kubeProxyReplacement=true
-        --set k8sServiceHost={{ kube_vip_address }}
-        --set k8sServicePort=6443
+      ansible.builtin.command: cilium install --version {{ cilium_version }}
       when: init_control_plane_cilium.rc != 0
       changed_when: true

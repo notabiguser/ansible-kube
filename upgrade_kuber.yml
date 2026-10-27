@@ -5,25 +5,12 @@
   roles:
     - node
 
-- name: Upgrade the first control plane
-  hosts: kube_masters[0]
-  become: true
-  roles:
-    - upgrade_first_control_plane
-
-- name: Upgrade other control planes
-  hosts: kube_masters[1:]
+- name: Upgrade nodes one by one
+  hosts: kube_masters:kube_workers
   become: true
   serial: 1
   roles:
-    - upgrade_control_plane
-
-- name: Upgrade workers
-  hosts: kube_workers
-  become: true
-  serial: 1
-  roles:
-    - upgrade_worker
+    - upgrade_node
 
 - name: Check cluster
   hosts: kube_masters[0]

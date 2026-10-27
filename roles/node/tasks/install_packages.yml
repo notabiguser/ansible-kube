@@ -1,17 +1,11 @@
 ---
-- name: Copy Kubernetes repository key
-  ansible.builtin.copy:
-    src: kubernetes.asc
-    dest: /etc/apt/keyrings/kubernetes.asc
-    mode: "0644"
-
 - name: Add Kubernetes repository
   ansible.builtin.deb822_repository:
     name: kubernetes
     types: deb
-    uris: "https://mirror.yandex.ru/mirrors/pkgs.k8s.io/core/stable/v{{ kube_version }}/deb/"
+    uris: "https://pkgs.k8s.io/core:/stable:/v{{ kube_version }}/deb/"
     suites: /
-    signed_by: /etc/apt/keyrings/kubernetes.asc
+    signed_by: "https://pkgs.k8s.io/core:/stable:/v{{ kube_version }}/deb/Release.key"
     state: present
 
 - name: Install containerd and Kubernetes packages

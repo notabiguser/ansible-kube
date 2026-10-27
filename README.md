@@ -4,8 +4,7 @@ Ansible playbooks for HA Kubernetes on Proxmox
 
 - 3 control planes and 1 worker on Ubuntu 26.04
 - kube-vip keeps the API on `192.168.1.100`
-- Cilium without kube-proxy
-- local-path-provisioner for volumes
+- Cilium for the pod network
 - VMs are made with [terraform-proxmox](https://github.com/notabiguser/terraform-proxmox), Proxmox is set up with [ansible-proxmox](https://github.com/notabiguser/ansible-proxmox)
 
 ### Usage
@@ -34,7 +33,3 @@ Upgraded nodes are skipped
 ```bash
 ansible-playbook reset_kuber.yml
 ```
-
-### Notes
-
-The signing key is in `roles/node/files`
