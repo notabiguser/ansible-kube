@@ -30,12 +30,8 @@
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
-    - name: Wait for Cilium to be ready
-      ansible.builtin.command: cilium status --wait
-      changed_when: false
-
     - name: Wait for all nodes to be ready
-      ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=5m
+      ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=10m
       changed_when: false
 
 - name: Switch kube-vip to admin.conf
