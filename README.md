@@ -1,7 +1,10 @@
 <h1 align="center">
-ansible-kuber </h1>
+ansible-kuber
+</h1>
 
+<p align="center">
 Ansible playbooks for HA Kubernetes on Proxmox
+<br>
 
 - 3 control planes and 1 worker on Ubuntu 26.04
 - kube-vip keeps the API on `192.168.1.100`
