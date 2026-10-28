@@ -15,7 +15,3 @@
   ansible.builtin.command: kubeadm init --control-plane-endpoint {{ kube_vip_address }}:6443
   args:
     creates: /etc/kubernetes/admin.conf
-
-- name: Switch kube-vip to admin.conf
-  ansible.builtin.include_role:
-    name: kube_vip
