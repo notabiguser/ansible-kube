@@ -15,3 +15,4 @@
   ansible.builtin.command: kubeadm init --control-plane-endpoint {{ kube_vip_address }}:6443
   args:
     creates: /etc/kubernetes/admin.conf
+  no_log: true

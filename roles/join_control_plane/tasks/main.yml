@@ -6,6 +6,7 @@
 
 - name: Join the cluster as a control plane
   when: not join_control_plane_kubelet_conf.stat.exists
+  no_log: true
   block:
     - name: Create join command
       ansible.builtin.command: kubeadm token create --ttl 15m --print-join-command
