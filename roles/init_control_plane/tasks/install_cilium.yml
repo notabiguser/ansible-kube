@@ -25,13 +25,12 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
   block:
     - name: Check if Cilium is installed
-      ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system
+      ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system --ignore-not-found
       register: init_control_plane_cilium
       changed_when: false
-      failed_when: false
       check_mode: false
 
     - name: Install Cilium
       ansible.builtin.command: cilium install --version {{ cilium_version }}
-      when: init_control_plane_cilium.rc != 0
+      when: init_control_plane_cilium.stdout == ""
       changed_when: true
