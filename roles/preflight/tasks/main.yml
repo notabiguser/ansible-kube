@@ -1,0 +1,100 @@
+---
+- name: Require the complete inventory for installation and verification
+  ansible.builtin.assert:
+    that:
+      - groups['kube_cluster'] | difference(ansible_play_hosts_all) | length == 0
+      - ansible_user is defined
+    fail_msg: Run installation and verification against the complete cluster inventory with an explicit SSH user.
+
+- name: Require the supported operating system and architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Debian'
+      - ansible_facts['distribution_major_version'] == '13'
+      - ansible_facts['architecture'] == 'x86_64'
+      - ansible_facts['default_ipv4'] is defined
+      - ansible_facts['default_ipv4']['address'] is defined
+    fail_msg: This project supports Debian 13 amd64 nodes with a default IPv4 route.
+
+- name: Validate the cluster inventory and component settings
+  ansible.builtin.assert:
+    that:
+      - groups['kube_masters'] | default([]) | length > 0
+      - groups['kube_masters'] | length is not divisibleby(2)
+      - groups['kube_masters'] | intersect(groups['kube_workers'] | default([])) | length == 0
+      - groups['kube_cluster'] | difference(groups['kube_masters'] + (groups['kube_workers'] | default([]))) | length == 0
+      - (groups['kube_masters'] + (groups['kube_workers'] | default([]))) | difference(groups['kube_cluster']) | length == 0
+      - kube_version is match('^1\.[0-9]+\.[0-9]+$')
+      - kube_version is version('1.31.0', '>=')
+      - kube_vip_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+      - cilium_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - cilium_cli_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+      - kube_dns_domain | kube_node_name_valid
+    fail_msg: >-
+      Configure disjoint control-plane/worker groups, an odd number of control planes,
+      exact component versions and a valid DNS domain. kubeadm v1beta4 requires Kubernetes 1.31 or later.
+
+- name: Resolve the Kubernetes node name and VIP interface
+  ansible.builtin.set_fact:
+    preflight_node_name: "{{ kube_node_name | default(ansible_facts['nodename'] | lower) }}"
+    preflight_vip_interface: "{{ kube_vip_interface | default(ansible_facts['default_ipv4']['interface']) }}"
+
+- name: Validate the node name and interface override
+  ansible.builtin.assert:
+    that:
+      - preflight_node_name | kube_node_name_valid
+      - preflight_vip_interface | length > 0
+      - kube_vip_interface is not defined or ansible_facts.get(preflight_vip_interface, {}).get('ipv4', {}).get('address', '') | length > 0
+    fail_msg: Use a DNS-compatible node name and an existing IPv4 interface for kube_vip_interface.
+
+- name: Reject duplicate Kubernetes node names
+  ansible.builtin.assert:
+    that:
+      - groups['kube_cluster'] | map('extract', hostvars, 'preflight_node_name') | list | unique | length == groups['kube_cluster'] | length
+    fail_msg: Every inventory host must have a unique Kubernetes node name.
+
+- name: Resolve interface network details
+  ansible.builtin.set_fact:
+    preflight_interface_ipv4: "{{ ansible_facts.get(preflight_vip_interface, {}).get('ipv4', ansible_facts['default_ipv4']) }}"
+
+- name: Validate cluster network separation and the ARP VIP
+  ansible.builtin.assert:
+    that:
+      - preflight_network_errors | length == 0
+    fail_msg: "{{ preflight_network_errors | join('; ') }}"
+  vars:
+    preflight_network_errors: >-
+      {{ {'vip': kube_vip_address, 'pod_cidr': kube_pod_cidr, 'service_cidr': kube_service_cidr,
+          'node_addresses': groups['kube_cluster'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list,
+          'interface_cidr': preflight_interface_ipv4.address ~ '/' ~ preflight_interface_ipv4.netmask,
+          'check_vip_subnet': inventory_hostname in groups['kube_masters']} | kube_network_errors }}
+
+- name: Check existing Kubernetes packages before installation
+  when: preflight_check_installed_version | bool
+  block:
+    - name: Read existing Kubernetes binary versions
+      ansible.builtin.command: "{{ item.command }}"
+      loop:
+        - command: kubeadm version -o short
+          pattern: "^v{{ kube_version | regex_escape }}$"
+        - command: kubelet --version
+          pattern: "^Kubernetes v{{ kube_version | regex_escape }}$"
+        - command: kubectl version --client -o json
+          pattern: '"gitVersion"\s*:\s*"v{{ kube_version | regex_escape }}"'
+      loop_control:
+        label: "{{ item.command }}"
+      register: preflight_binary_versions
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Keep installation separate from cluster upgrades
+      ansible.builtin.assert:
+        that:
+          - item.rc != 0 or item.stdout | trim is search(item.item.pattern)
+        fail_msg: >-
+          An installed Kubernetes binary differs from kube_version. Use upgrade_kuber.yml for version changes,
+          or reset disposable nodes before a fresh installation.
+      loop: "{{ preflight_binary_versions.results }}"
+      loop_control:
+        label: "{{ item.item.command }}"

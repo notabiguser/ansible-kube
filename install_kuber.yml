@@ -1,32 +1,50 @@
 ---
+- name: Validate installation settings before changing nodes
+  hosts: kube_cluster
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - preflight
+
 - name: Prepare nodes
   hosts: kube_cluster
+  gather_facts: false
   become: true
+  any_errors_fatal: true
+  serial: 1
   roles:
     - node
 
 - name: Init cluster on the first control plane
   hosts: kube_masters[0]
+  gather_facts: false
   become: true
+  any_errors_fatal: true
   roles:
     - init_control_plane
 
 - name: Join other control planes
   hosts: kube_masters[1:]
+  gather_facts: false
   become: true
+  any_errors_fatal: true
   serial: 1
   roles:
     - join_control_plane
 
 - name: Join workers
   hosts: kube_workers
+  gather_facts: false
   become: true
+  any_errors_fatal: true
   roles:
     - join_worker
 
 - name: Check cluster
   hosts: kube_masters[0]
+  gather_facts: false
   become: true
+  any_errors_fatal: true
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
