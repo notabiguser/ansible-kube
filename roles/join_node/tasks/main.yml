@@ -1,0 +1,106 @@
+---
+- name: Check for existing kubelet credentials
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: join_node_kubelet_conf
+
+- name: Read the local kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: join_node_version
+  changed_when: false
+  check_mode: false
+
+- name: Read the first control plane kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  register: join_node_primary_version
+  changed_when: false
+  check_mode: false
+
+- name: Require the pinned kubeadm version on both nodes
+  ansible.builtin.assert:
+    that:
+      - join_node_version.stdout | trim == 'v' + kube_version
+      - join_node_primary_version.stdout | trim == 'v' + kube_version
+    fail_msg: Use the same kubeadm version on every node. Run upgrade_kuber.yml for version changes.
+
+- name: Validate an existing registration
+  when: join_node_kubelet_conf.stat.exists
+  block:
+    - name: Read the kubelet identity
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/kubelet.conf auth whoami -o json
+      register: join_node_identity
+      changed_when: false
+      check_mode: false
+
+    - name: Check that the credentials belong to this node
+      ansible.builtin.assert:
+        that:
+          - (join_node_identity.stdout | from_json).status.userInfo.username == 'system:node:' + preflight_node_name
+        fail_msg: Existing kubelet credentials do not match {{ preflight_node_name }}. Inspect the registration before retrying.
+
+- name: Join a new node
+  when: not join_node_kubelet_conf.stat.exists
+  no_log: true
+  block:
+    - name: Create a short-lived join command
+      ansible.builtin.command: kubeadm token create --ttl 15m --print-join-command
+      delegate_to: "{{ groups['kube_masters'][0] }}"
+      register: join_node_command
+      changed_when: true
+
+    - name: Upload certificates for the new control plane
+      ansible.builtin.command: kubeadm init phase upload-certs --upload-certs
+      delegate_to: "{{ groups['kube_masters'][0] }}"
+      register: join_node_certificate
+      when: inventory_hostname in groups['kube_masters']
+      changed_when: true
+
+    - name: Join the cluster
+      ansible.builtin.command:
+        argv: >-
+          {{ join_node_command.stdout.split()
+             + ['--node-name', preflight_node_name, '--cri-socket', 'unix:///run/containerd/containerd.sock']
+             + (join_node_control_plane_args if inventory_hostname in groups['kube_masters'] else []) }}
+      vars:
+        join_node_control_plane_args:
+          - --control-plane
+          - --certificate-key
+          - "{{ join_node_certificate.stdout_lines[-1] }}"
+      changed_when: true
+
+- name: Wait for node registration
+  ansible.builtin.command: kubectl get node {{ preflight_node_name }} -o json
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: join_node_registered
+  changed_when: false
+  retries: 15
+  delay: 2
+  until: join_node_registered.rc == 0
+
+- name: Check the registered role against the inventory
+  ansible.builtin.assert:
+    that:
+      - "('node-role.kubernetes.io/control-plane' in join_node_labels) == (inventory_hostname in groups['kube_masters'])"
+    fail_msg: The registered role for {{ preflight_node_name }} differs from the inventory.
+  vars:
+    join_node_labels: "{{ (join_node_registered.stdout | from_json).metadata.labels | default({}) }}"
+
+- name: Bring the joined control plane online
+  when: inventory_hostname in groups['kube_masters']
+  block:
+    - name: Wait for the local API server
+      ansible.builtin.command: >-
+        kubectl --kubeconfig=/etc/kubernetes/admin.conf
+        --server=https://127.0.0.1:6443 --tls-server-name=kubernetes get --raw=/readyz
+      register: join_node_api_ready
+      changed_when: false
+      retries: 60
+      delay: 5
+      until: join_node_api_ready.rc == 0
+
+    - name: Start kube-vip
+      ansible.builtin.include_role:
+        name: kube_vip

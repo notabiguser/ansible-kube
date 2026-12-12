@@ -30,7 +30,7 @@
   any_errors_fatal: true
   serial: 1
   roles:
-    - join_control_plane
+    - join_node
 
 - name: Join workers
   hosts: kube_workers
@@ -38,7 +38,7 @@
   become: true
   any_errors_fatal: true
   roles:
-    - join_worker
+    - join_node
 
 - name: Check cluster
   hosts: kube_masters[0]
