@@ -1,0 +1,43 @@
+---
+- name: Resolve the inventory user's home before cleanup
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ ansible_user }}"
+
+- name: Check whether kubeadm is installed
+  ansible.builtin.stat:
+    path: /usr/bin/kubeadm
+  register: reset_node_kubeadm
+
+- name: Check whether the node contains Kubernetes credentials
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/kubernetes/admin.conf
+    - /etc/kubernetes/kubelet.conf
+  register: reset_node_credentials
+
+- name: Require kubeadm to reset an existing cluster node
+  ansible.builtin.assert:
+    that:
+      - reset_node_kubeadm.stat.exists or reset_node_credentials.results | selectattr('stat.exists') | list | length == 0
+    fail_msg: Reinstall kubeadm before resetting a node that still contains Kubernetes state.
+
+- name: Reset the node using its containerd runtime
+  ansible.builtin.command: kubeadm reset --force --cri-socket=unix:///run/containerd/containerd.sock
+  when: reset_node_kubeadm.stat.exists
+  async: 600
+  poll: 10
+  changed_when: true
+
+- name: Remove only cluster-managed configuration files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/cni/net.d/05-cilium.conflist
+    - /etc/cni/net.d/10-cilium.conflist
+    - /etc/cni/net.d/cilium-cni.conf
+    - /etc/kubernetes/kubeadm-config.yaml
+    - /etc/kubernetes/manifests/kube-vip.yaml
+    - "{{ ansible_facts['getent_passwd'][ansible_user][4] }}/.kube/ansible-kuber.conf"
