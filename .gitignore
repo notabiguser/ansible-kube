@@ -4,4 +4,20 @@
 # Retry files generated for failed Ansible playbook runs
 *.retry
 
-.yamllint
+__pycache__/
+
+# Machine-specific inventory and overrides
+inventory/hosts.local.ini
+inventory/local/
+group_vars/local.yml
+.venv/
+
+# Credentials and generated cluster artifacts
+artifacts/
+*.key
+*.pem
+*.kubeconfig
+/admin.conf
+/super-admin.conf
+/kubeconfig
+.vault-password

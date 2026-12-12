@@ -1,5 +1,6 @@
+# Copy to inventory/hosts.local.ini and replace the example addresses.
 [kube_cluster:vars]
-ansible_user=ubuntu
+ansible_user=debian
 
 [kube_cluster:children]
 kube_masters
