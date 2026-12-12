@@ -1,0 +1,3 @@
+---
+verify_ready_retries: 60
+verify_ready_delay: 5

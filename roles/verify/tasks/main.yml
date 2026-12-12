@@ -1,0 +1,90 @@
+---
+- name: Verify cluster health
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  block:
+    - name: Wait for every expected inventory node to be Ready at the desired version
+      ansible.builtin.command: kubectl get node {{ hostvars[verify_host].preflight_node_name }} -o json
+      loop: "{{ groups['kube_cluster'] }}"
+      loop_control:
+        loop_var: verify_host
+      register: verify_node
+      changed_when: false
+      retries: "{{ verify_ready_retries }}"
+      delay: "{{ verify_ready_delay }}"
+      until:
+        - verify_node.rc == 0
+        - (verify_node.stdout | from_json).status.nodeInfo.kubeletVersion == 'v' + kube_version
+        - >-
+          (verify_node.stdout | from_json).status.conditions
+          | selectattr('type', 'equalto', 'Ready')
+          | selectattr('status', 'equalto', 'True') | list | length > 0
+
+    - name: Check each registered role against the inventory
+      ansible.builtin.assert:
+        that:
+          - "('node-role.kubernetes.io/control-plane' in verify_labels) == (item.verify_host in groups['kube_masters'])"
+        fail_msg: The registered role for {{ item.verify_host }} differs from the inventory.
+      vars:
+        verify_labels: "{{ (item.stdout | from_json).metadata.labels | default({}) }}"
+      loop: "{{ verify_node.results }}"
+      loop_control:
+        label: "{{ item.verify_host }}"
+
+    - name: Wait for Cilium health across the complete cluster
+      ansible.builtin.command: cilium status --wait --wait-duration=5m
+      changed_when: false
+
+    - name: Wait for CoreDNS availability
+      ansible.builtin.command: kubectl rollout status deployment/coredns -n kube-system --timeout=5m
+      changed_when: false
+
+    - name: Wait for kube-proxy availability
+      ansible.builtin.command: kubectl rollout status daemonset/kube-proxy -n kube-system --timeout=5m
+      changed_when: false
+
+    - name: Check API readiness through the virtual IP
+      ansible.builtin.command: kubectl --server=https://{{ kube_vip_address }}:6443 get --raw=/readyz
+      changed_when: false
+
+    - name: Check every control plane API directly with certificate verification
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --server=https://127.0.0.1:6443
+          - --tls-server-name=kubernetes
+          - get
+          - --raw=/readyz
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['kube_masters'] }}"
+      changed_when: false
+      register: verify_api_ready
+      retries: "{{ verify_ready_retries }}"
+      delay: "{{ verify_ready_delay }}"
+      until: verify_api_ready.rc == 0
+
+    - name: Verify the API version on every control plane
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --server=https://127.0.0.1:6443
+          - --tls-server-name=kubernetes
+          - version
+          - -o
+          - json
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['kube_masters'] }}"
+      changed_when: false
+      register: verify_api_version
+      retries: "{{ verify_ready_retries }}"
+      delay: "{{ verify_ready_delay }}"
+      until:
+        - verify_api_version.rc == 0
+        - (verify_api_version.stdout | from_json).serverVersion.gitVersion == 'v' + kube_version
+
+    - name: Exercise DNS and pod connectivity in a temporary Cilium test namespace
+      ansible.builtin.command: cilium connectivity test --test-namespace=ansible-kuber-connectivity
+      when: kube_verify_connectivity | default(false) | bool
+      changed_when: true

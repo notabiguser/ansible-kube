@@ -45,9 +45,5 @@
   gather_facts: false
   become: true
   any_errors_fatal: true
-  environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
-  tasks:
-    - name: Wait for all nodes to be ready
-      ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=10m
-      changed_when: false
+  roles:
+    - verify

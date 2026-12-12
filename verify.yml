@@ -1,0 +1,17 @@
+---
+- name: Resolve and validate the expected inventory nodes
+  hosts: kube_cluster
+  gather_facts: true
+  any_errors_fatal: true
+  roles:
+    - role: preflight
+      vars:
+        preflight_check_installed_version: false
+
+- name: Verify Kubernetes, Cilium, DNS and the API endpoints
+  hosts: kube_masters[0]
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - verify
