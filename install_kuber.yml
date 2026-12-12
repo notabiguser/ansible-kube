@@ -51,9 +51,3 @@
     - name: Wait for all nodes to be ready
       ansible.builtin.command: kubectl wait --for=condition=Ready nodes --all --timeout=10m
       changed_when: false
-
-- name: Switch kube-vip to admin.conf
-  hosts: kube_masters[0]
-  become: true
-  roles:
-    - kube_vip

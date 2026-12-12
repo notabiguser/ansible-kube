@@ -1,36 +1,118 @@
 ---
-- name: Check if cilium CLI is installed
-  ansible.builtin.stat:
-    path: /usr/local/bin/cilium
-  register: init_control_plane_cilium_cli
-
-- name: Install cilium CLI
-  when: not init_control_plane_cilium_cli.stat.exists
-  block:
-    - name: Download cilium CLI
-      ansible.builtin.get_url:
-        url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz"
-        checksum: "sha256:https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz.sha256sum"
-        dest: /tmp/cilium-linux-amd64.tar.gz
-        mode: "0644"
-
-    - name: Unpack cilium CLI
-      ansible.builtin.unarchive:
-        src: /tmp/cilium-linux-amd64.tar.gz
-        dest: /usr/local/bin
-        remote_src: true
-
-- name: Cilium
+- name: Manage the pinned Cilium installation
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   block:
-    - name: Check if Cilium is installed
-      ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system --ignore-not-found
+    - name: Read the installed Cilium agent
+      ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system --ignore-not-found -o json
       register: init_control_plane_cilium
       changed_when: false
       check_mode: false
 
-    - name: Install Cilium
-      ansible.builtin.command: cilium install --version {{ cilium_version }}
-      when: init_control_plane_cilium.stdout == ""
+    - name: Validate an existing Cilium version before making changes
+      when: init_control_plane_cilium.stdout | trim | length > 0
+      block:
+        - name: Read the installed Cilium agent image
+          ansible.builtin.set_fact:
+            init_control_plane_cilium_image: >-
+              {{ (init_control_plane_cilium.stdout | from_json).spec.template.spec.containers
+                 | selectattr('name', 'equalto', 'cilium-agent') | map(attribute='image') | first | default('') }}
+
+        - name: Require the installed Cilium agent version to match
+          ansible.builtin.assert:
+            that:
+              - init_control_plane_cilium_image.split('@')[0].split(':')[-1] == 'v' + cilium_version
+            fail_msg: >-
+              Cilium is already installed with image {{ init_control_plane_cilium_image }}.
+              Installation does not silently upgrade the CNI. Follow the deliberate
+              Cilium upgrade procedure in docs/operations.md, then set cilium_version
+              to the installed version and rerun.
+
+        - name: Read the installed Cilium network settings
+          ansible.builtin.command: kubectl get configmap cilium-config --namespace kube-system -o json
+          register: init_control_plane_cilium_config
+          changed_when: false
+          check_mode: false
+
+        - name: Require the supported Cilium network mode
+          ansible.builtin.assert:
+            that:
+              - (init_control_plane_cilium_config.stdout | from_json).data.ipam == 'kubernetes'
+              - (init_control_plane_cilium_config.stdout | from_json).data['kube-proxy-replacement'] == 'false'
+            fail_msg: >-
+              This project uses Kubernetes IPAM with kube-proxy enabled.
+              Changing an existing Cilium datapath or IPAM mode requires a separate
+              migration; installation will not rewrite active network settings.
+
+    - name: Check whether the Cilium CLI exists
+      ansible.builtin.stat:
+        path: /usr/local/bin/cilium
+      register: init_control_plane_cilium_cli
+
+    - name: Read the installed Cilium CLI version
+      ansible.builtin.command: /usr/local/bin/cilium version --client
+      register: init_control_plane_cilium_cli_version
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: init_control_plane_cilium_cli.stat.exists
+
+    - name: Install the configured Cilium CLI version
+      when: >-
+        not init_control_plane_cilium_cli.stat.exists
+        or init_control_plane_cilium_cli_version.rc | default(1) != 0
+        or not (init_control_plane_cilium_cli_version.stdout | default('')
+                is search('(?m)^cilium-cli:\s+' + (cilium_cli_version | regex_escape) + '(?:\s|$)'))
+      block:
+        - name: Create the protected download cache
+          ansible.builtin.file:
+            path: /var/cache/ansible-kuber
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Download and verify the pinned Cilium CLI archive
+          ansible.builtin.get_url:
+            url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz"
+            checksum: "sha256:https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz.sha256sum"
+            dest: "/var/cache/ansible-kuber/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
+            owner: root
+            group: root
+            mode: "0644"
+
+        - name: Install the verified Cilium CLI binary
+          ansible.builtin.unarchive:
+            src: "/var/cache/ansible-kuber/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
+            dest: /usr/local/bin
+            remote_src: true
+            owner: root
+            group: root
+            mode: "0755"
+
+    - name: Verify the configured Cilium CLI version
+      ansible.builtin.command: /usr/local/bin/cilium version --client
+      register: init_control_plane_cilium_cli_installed
+      changed_when: false
+
+    - name: Require the configured Cilium CLI version
+      ansible.builtin.assert:
+        that:
+          - >-
+            init_control_plane_cilium_cli_installed.stdout
+            is search('(?m)^cilium-cli:\s+' + (cilium_cli_version | regex_escape) + '(?:\s|$)')
+        fail_msg: The installed Cilium CLI does not report the configured version.
+
+    - name: Install the pinned Cilium release on a new cluster
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/cilium
+          - install
+          - --version
+          - "{{ cilium_version }}"
+          - --set
+          - kubeProxyReplacement=false
+          - --set
+          - ipam.mode=kubernetes
+      when: init_control_plane_cilium.stdout | trim | length == 0
       changed_when: true

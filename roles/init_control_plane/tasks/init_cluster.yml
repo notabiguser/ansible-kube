@@ -4,6 +4,25 @@
     path: /etc/kubernetes/admin.conf
   register: init_control_plane_admin_conf
 
+- name: Prepare the first control plane configuration
+  when: not init_control_plane_admin_conf.stat.exists
+  block:
+    - name: Create the Kubernetes configuration directory
+      ansible.builtin.file:
+        path: /etc/kubernetes
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Render the pinned kubeadm configuration
+      ansible.builtin.template:
+        src: kubeadm-config.j2
+        dest: /etc/kubernetes/kubeadm-config.yaml
+        owner: root
+        group: root
+        mode: "0600"
+
 - name: Start kube-vip
   ansible.builtin.include_role:
     name: kube_vip
@@ -11,8 +30,115 @@
     kube_vip_kubeconfig: /etc/kubernetes/super-admin.conf
   when: not init_control_plane_admin_conf.stat.exists
 
-- name: Init cluster
-  ansible.builtin.command: kubeadm init --control-plane-endpoint {{ kube_vip_address }}:6443
-  args:
-    creates: /etc/kubernetes/admin.conf
-  no_log: true
+- name: Initialize the first control plane
+  block:
+    - name: Init cluster
+      ansible.builtin.command:
+        argv:
+          - kubeadm
+          - init
+          - --config
+          - /etc/kubernetes/kubeadm-config.yaml
+        creates: /etc/kubernetes/admin.conf
+      no_log: true
+
+  rescue:
+    - name: Explain a failed kubeadm initialization
+      ansible.builtin.fail:
+        msg: >-
+          kubeadm initialization failed. Its output is hidden to protect join credentials.
+          On the first control plane, run sudo journalctl -u containerd -u kubelet --since '-15 minutes'
+          and check /etc/kubernetes/kubeadm-config.yaml.
+          If admin.conf already exists, rerunning the playbook skips kubeadm init.
+          Repair the failed phase before retrying.
+
+- name: Validate the initialized control plane
+  block:
+    - name: Wait for authenticated local API readiness
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --server=https://127.0.0.1:6443
+          - --tls-server-name=kubernetes
+          - get
+          - --raw=/readyz
+      register: init_control_plane_api_ready
+      changed_when: false
+      retries: "{{ init_control_plane_ready_retries }}"
+      delay: "{{ init_control_plane_ready_delay }}"
+      until: init_control_plane_api_ready.rc == 0
+
+    - name: Read the initialized cluster configuration
+      ansible.builtin.command: kubectl get configmap kubeadm-config -n kube-system -o json
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      register: init_control_plane_cluster_config
+      changed_when: false
+
+    - name: Require the existing cluster to match the installation configuration
+      ansible.builtin.assert:
+        that:
+          - init_control_plane_existing_config.kubernetesVersion == 'v' + kube_version
+          - init_control_plane_existing_config.controlPlaneEndpoint == kube_vip_address + ':6443'
+          - init_control_plane_existing_config.networking.podSubnet | default('') == kube_pod_cidr
+          - init_control_plane_existing_config.networking.serviceSubnet == kube_service_cidr
+          - init_control_plane_existing_config.networking.dnsDomain == kube_dns_domain
+        fail_msg: >-
+          The existing cluster differs from this installation configuration.
+          Use upgrade_kuber.yml for Kubernetes version changes. Changing cluster
+          networks or the API endpoint requires a separate migration; install
+          does not rewrite an existing cluster.
+      vars:
+        init_control_plane_existing_config: >-
+          {{ (init_control_plane_cluster_config.stdout | from_json).data.ClusterConfiguration | from_yaml }}
+
+    - name: Require the expected control plane node to be registered
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - get
+          - node
+          - "{{ kube_node_name | default(ansible_facts['nodename'] | lower) }}"
+          - -o
+          - json
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      register: init_control_plane_registered_node
+      changed_when: false
+
+    - name: Require initialization to have marked the control plane node
+      ansible.builtin.assert:
+        that:
+          - "'node-role.kubernetes.io/control-plane' in (init_control_plane_registered_node.stdout | from_json).metadata.labels"
+        fail_msg: The first node is not marked as a control plane; kubeadm initialization is incomplete.
+
+    - name: Require kubeadm initialization addons to exist
+      ansible.builtin.command: kubectl get daemonset/kube-proxy deployment/coredns -n kube-system -o json
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      changed_when: false
+
+  rescue:
+    - name: Explain incomplete or incompatible control plane state
+      ansible.builtin.fail:
+        msg: >-
+          The first control plane is incomplete, unhealthy, or differs from the
+          configured cluster. Inspect the failed check and kubelet/apiserver logs.
+          An existing admin.conf alone is not proof of a completed initialization.
+          Repair the failed kubeadm phase, or use the documented reset procedure
+          on disposable lab nodes before reinstalling.
+
+- name: Switch kube-vip to the normal administrator credentials
+  ansible.builtin.include_role:
+    name: kube_vip
+  vars:
+    kube_vip_kubeconfig: /etc/kubernetes/admin.conf
+
+- name: Verify API readiness through the virtual IP after the credential switch
+  ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz
+  register: init_control_plane_vip_ready
+  changed_when: false
+  retries: "{{ init_control_plane_ready_retries }}"
+  delay: "{{ init_control_plane_ready_delay }}"
+  until: init_control_plane_vip_ready.rc == 0

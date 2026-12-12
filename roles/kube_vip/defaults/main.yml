@@ -1,2 +1,10 @@
 ---
 kube_vip_kubeconfig: /etc/kubernetes/admin.conf
+kube_vip_ready_retries: 60
+kube_vip_ready_delay: 5
+kube_vip_resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

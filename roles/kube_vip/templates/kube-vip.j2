@@ -3,7 +3,10 @@ kind: Pod
 metadata:
   name: kube-vip
   namespace: kube-system
+  labels:
+    app.kubernetes.io/name: kube-vip
 spec:
+  priorityClassName: system-node-critical
   containers:
   - args:
     - manager
@@ -17,7 +20,7 @@ spec:
         fieldRef:
           fieldPath: spec.nodeName
     - name: vip_interface
-      value: {{ ansible_facts['default_ipv4']['interface'] }}
+      value: {{ kube_vip_interface | default(ansible_facts['default_ipv4']['interface']) | to_json }}
     - name: vip_subnet
       value: "32"
     - name: dns_mode
@@ -39,13 +42,14 @@ spec:
     - name: vip_retryperiod
       value: "2"
     - name: address
-      value: {{ kube_vip_address }}
+      value: {{ kube_vip_address | to_json }}
     - name: prometheus_server
       value: :2112
     image: ghcr.io/kube-vip/kube-vip:{{ kube_vip_version }}
     imagePullPolicy: IfNotPresent
     name: kube-vip
-    resources: {}
+    resources:
+{{ kube_vip_resources | to_nice_yaml(indent=2) | indent(6, true) }}
     securityContext:
       capabilities:
         add:
@@ -56,6 +60,7 @@ spec:
     volumeMounts:
     - mountPath: /etc/kubernetes/admin.conf
       name: kubeconfig
+      readOnly: true
   hostAliases:
   - hostnames:
     - kubernetes
@@ -63,6 +68,6 @@ spec:
   hostNetwork: true
   volumes:
   - hostPath:
-      path: {{ kube_vip_kubeconfig }}
+      path: {{ kube_vip_kubeconfig | to_json }}
+      type: File
     name: kubeconfig
-status: {}
