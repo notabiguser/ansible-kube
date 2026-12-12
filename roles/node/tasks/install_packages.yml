@@ -1,22 +1,32 @@
 ---
-- name: Add Kubernetes repository
-  ansible.builtin.deb822_repository:
-    name: kubernetes
-    types: deb
-    uris: "https://pkgs.k8s.io/core:/stable:/v{{ kube_version }}/deb/"
-    suites: /
-    signed_by: "https://pkgs.k8s.io/core:/stable:/v{{ kube_version }}/deb/Release.key"
-    state: present
+- name: Configure the Kubernetes repository
+  ansible.builtin.import_tasks: kubernetes_repository.yml
 
-- name: Install containerd and Kubernetes packages
+- name: Install containerd
   ansible.builtin.apt:
-    name:
-      - containerd
-      - kubelet
-      - kubeadm
-      - kubectl
+    name: containerd
     state: present
     update_cache: true
+
+- name: Read the installed containerd version
+  ansible.builtin.command: containerd --version
+  register: node_containerd_version
+  changed_when: false
+  check_mode: false
+
+- name: Require Debian 13's containerd 1.7
+  ansible.builtin.assert:
+    that:
+      - node_containerd_version.stdout is search('containerd.*\sv?1\.7\.')
+    fail_msg: Install the containerd 1.7 package from Debian 13.
+
+- name: Install the exact Kubernetes version
+  ansible.builtin.apt:
+    name:
+      - "kubelet={{ kube_version }}-*"
+      - "kubeadm={{ kube_version }}-*"
+      - "kubectl={{ kube_version }}-*"
+    state: present
 
 - name: Hold Kubernetes packages
   ansible.builtin.dpkg_selections:
@@ -37,12 +47,24 @@
   ansible.builtin.copy:
     dest: /etc/containerd/config.toml
     content: |
-      version = 3
+      version = 2
 
-      [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+      [plugins.'io.containerd.grpc.v1.cri'.containerd.runtimes.runc]
+        runtime_type = "io.containerd.runc.v2"
+
+      [plugins.'io.containerd.grpc.v1.cri'.containerd.runtimes.runc.options]
         SystemdCgroup = true
+
+      [plugins.'io.containerd.grpc.v1.cri'.cni]
+        bin_dir = "/opt/cni/bin"
     mode: "0644"
   notify: Restart containerd
+
+- name: Enable and start containerd
+  ansible.builtin.service:
+    name: containerd
+    enabled: true
+    state: started
 
 - name: Enable kubelet
   ansible.builtin.service:
