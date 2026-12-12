@@ -1,90 +1,273 @@
 ---
-- name: Get kubelet version
+- name: Resolve the Kubernetes node identity
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/kubernetes/kubelet.conf
+      - auth
+      - whoami
+      - -o
+      - json
+  register: upgrade_node_identity
+  changed_when: false
+  check_mode: false
+
+- name: Validate the Kubernetes node identity
+  ansible.builtin.assert:
+    that:
+      - (upgrade_node_identity.stdout | from_json).status.userInfo.username is match('^system:node:.+')
+    fail_msg: The kubelet credentials must identify a registered Kubernetes node.
+
+- name: Set the registered node name
+  ansible.builtin.set_fact:
+    upgrade_node_name: >-
+      {{ (upgrade_node_identity.stdout | from_json).status.userInfo.username | regex_replace('^system:node:', '') }}
+
+- name: Read the registered node
+  ansible.builtin.command: kubectl get node {{ upgrade_node_name }} -o json
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: upgrade_node_registered
+  changed_when: false
+  check_mode: false
+
+- name: Get the installed kubelet version
   ansible.builtin.command: kubelet --version
   register: upgrade_node_kubelet_version
   changed_when: false
   check_mode: false
 
-- name: Skip upgraded node
-  ansible.builtin.meta: end_host
-  when: ("v" + kube_version + ".") in upgrade_node_kubelet_version.stdout
+- name: Get the installed kubeadm version
+  ansible.builtin.command: kubeadm version -o short
+  register: upgrade_node_kubeadm_version
+  changed_when: false
+  check_mode: false
 
-- name: Unhold kubeadm
-  ansible.builtin.dpkg_selections:
-    name: kubeadm
-    selection: install
+- name: Get the installed kubectl version
+  ansible.builtin.command: kubectl version --client -o json
+  register: upgrade_node_kubectl_version
+  changed_when: false
+  check_mode: false
 
-- name: Upgrade kubeadm
-  ansible.builtin.apt:
-    name: "kubeadm={{ kube_version }}.*"
-    update_cache: true
+- name: Read the cluster upgrade version
+  ansible.builtin.command: kubectl get configmap kubeadm-config -n kube-system -o json
+  delegate_to: "{{ groups['kube_masters'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: upgrade_node_cluster_config
+  changed_when: false
+  check_mode: false
 
-- name: Hold kubeadm
-  ansible.builtin.dpkg_selections:
-    name: kubeadm
-    selection: hold
+- name: Normalize the current Kubernetes versions
+  ansible.builtin.set_fact:
+    upgrade_node_cluster_version: >-
+      {{ ((upgrade_node_cluster_config.stdout | from_json).data.ClusterConfiguration | from_yaml).kubernetesVersion
+         | regex_replace('^v', '') }}
+    upgrade_node_versions:
+      - "{{ upgrade_node_kubelet_version.stdout.split()[-1] | regex_replace('^v', '') }}"
+      - "{{ upgrade_node_kubeadm_version.stdout | trim | regex_replace('^v', '') }}"
+      - "{{ (upgrade_node_kubectl_version.stdout | from_json).clientVersion.gitVersion | regex_replace('^v', '') }}"
+      - "{{ (upgrade_node_registered.stdout | from_json).status.nodeInfo.kubeletVersion | regex_replace('^v', '') }}"
 
-- name: Upgrade the first control plane
-  when: inventory_hostname == groups['kube_masters'][0]
+- name: Check whether the first control plane completed the cluster upgrade
+  ansible.builtin.set_fact:
+    upgrade_node_cluster_apply_completed: >-
+      {{ upgrade_node_cluster_version == kube_upgrade_version
+         and ((upgrade_node_registered.stdout | from_json).metadata.annotations | default({}))
+             .get('ansible-kuber/cluster-upgrade-version', '') == kube_upgrade_version }}
+
+- name: Reject downgrades and skipped minor versions
+  ansible.builtin.assert:
+    that:
+      - item is match('^1\.[0-9]+\.[0-9]+$')
+      - kube_upgrade_version is version(item, '>=')
+      - (kube_upgrade_version.split('.')[1] | int) - (item.split('.')[1] | int) <= 1
+    fail_msg: >-
+      Cannot upgrade {{ upgrade_node_name }} from {{ item }} to {{ kube_upgrade_version }}.
+      Downgrades and skipped minor versions are not supported.
+  loop: "{{ upgrade_node_versions + [upgrade_node_cluster_version] }}"
+
+- name: Verify control planes were upgraded before dependent nodes
+  when: inventory_hostname != groups['kube_masters'][0]
   block:
-    - name: Get kubeadm version
-      ansible.builtin.command: kubeadm version -o short
-      register: upgrade_node_kubeadm_version
+    - name: Require the cluster configuration to be at the target version
+      ansible.builtin.assert:
+        that:
+          - upgrade_node_cluster_version == kube_upgrade_version
+        fail_msg: Upgrade the first control plane to the target version before selecting other nodes with --limit.
+
+    - name: Read the prerequisite control plane API versions
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --server=https://127.0.0.1:6443
+          - --tls-server-name=kubernetes
+          - version
+          - -o
+          - json
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['kube_masters'] if inventory_hostname in groups['kube_workers'] else [groups['kube_masters'][0]] }}"
+      register: upgrade_node_control_plane_versions
       changed_when: false
       check_mode: false
 
-    - name: Verify the upgrade plan
-      ansible.builtin.command: kubeadm upgrade plan
-      changed_when: false
+    - name: Require prerequisite control planes to be at the target version
+      ansible.builtin.assert:
+        that:
+          - (item.stdout | from_json).serverVersion.gitVersion == 'v' + kube_upgrade_version
+        fail_msg: Upgrade prerequisite control planes before selecting this node with --limit.
+      loop: "{{ upgrade_node_control_plane_versions.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
-    - name: Upgrade the control plane
-      ansible.builtin.command: kubeadm upgrade apply {{ upgrade_node_kubeadm_version.stdout }} --yes
+- name: Upgrade and verify the node
+  block:
+    - name: Drain the node
+      ansible.builtin.command: kubectl drain {{ upgrade_node_name }} --ignore-daemonsets --timeout=5m
+      delegate_to: "{{ groups['kube_masters'][0] }}"
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
       changed_when: true
 
-- name: Upgrade the node
-  ansible.builtin.command: kubeadm upgrade node
-  when: inventory_hostname != groups['kube_masters'][0]
-  changed_when: true
+    - name: Configure only the target Kubernetes repository
+      ansible.builtin.include_role:
+        name: node
+        tasks_from: kubernetes_repository
+      vars:
+        node_kube_repository_version: "{{ kube_upgrade_version.split('.')[:2] | join('.') }}"
 
-- name: Drain the node
-  ansible.builtin.command: kubectl drain {{ inventory_hostname }} --ignore-daemonsets
-  delegate_to: "{{ groups['kube_masters'][0] }}"
-  environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
-  changed_when: true
+    - name: Unhold kubeadm
+      ansible.builtin.dpkg_selections:
+        name: kubeadm
+        selection: install
 
-- name: Unhold kubelet and kubectl
-  ansible.builtin.dpkg_selections:
-    name: "{{ item }}"
-    selection: install
-  loop:
-    - kubelet
-    - kubectl
+    - name: Install the target kubeadm version
+      ansible.builtin.apt:
+        name: "kubeadm={{ kube_upgrade_version }}-*"
+        update_cache: true
 
-- name: Upgrade kubelet and kubectl
-  ansible.builtin.apt:
-    name:
-      - "kubelet={{ kube_version }}.*"
-      - "kubectl={{ kube_version }}.*"
-    update_cache: true
+    - name: Upgrade the cluster configuration on the first control plane
+      when:
+        - inventory_hostname == groups['kube_masters'][0]
+        - not upgrade_node_cluster_apply_completed
+      block:
+        - name: Verify the upgrade plan
+          ansible.builtin.command: kubeadm upgrade plan v{{ kube_upgrade_version }}
+          changed_when: false
 
-- name: Hold kubelet and kubectl
-  ansible.builtin.dpkg_selections:
-    name: "{{ item }}"
-    selection: hold
-  loop:
-    - kubelet
-    - kubectl
+        - name: Upgrade the control plane
+          ansible.builtin.command: kubeadm upgrade apply v{{ kube_upgrade_version }} --yes
+          changed_when: true
 
-- name: Restart kubelet
-  ansible.builtin.systemd_service:
-    name: kubelet
-    state: restarted
-    daemon_reload: true
+        - name: Record the completed cluster upgrade
+          ansible.builtin.command: >-
+            kubectl annotate node {{ upgrade_node_name }}
+            ansible-kuber/cluster-upgrade-version={{ kube_upgrade_version }} --overwrite
+          environment:
+            KUBECONFIG: /etc/kubernetes/admin.conf
+          changed_when: true
 
-- name: Uncordon the node
-  ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
-  delegate_to: "{{ groups['kube_masters'][0] }}"
-  environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
-  changed_when: true
+    - name: Reconcile the node configuration
+      ansible.builtin.command: kubeadm upgrade node
+      when: inventory_hostname != groups['kube_masters'][0] or upgrade_node_cluster_apply_completed
+      changed_when: true
+
+    - name: Unhold kubelet and kubectl
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: install
+      loop:
+        - kubelet
+        - kubectl
+
+    - name: Install the target kubelet and kubectl versions
+      ansible.builtin.apt:
+        name:
+          - "kubelet={{ kube_upgrade_version }}-*"
+          - "kubectl={{ kube_upgrade_version }}-*"
+        update_cache: true
+
+    - name: Restart kubelet
+      ansible.builtin.systemd_service:
+        name: kubelet
+        state: restarted
+        daemon_reload: true
+
+    - name: Wait for the node to be Ready at the target version
+      ansible.builtin.command: kubectl get node {{ upgrade_node_name }} -o json
+      delegate_to: "{{ groups['kube_masters'][0] }}"
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      register: upgrade_node_ready
+      changed_when: false
+      retries: "{{ upgrade_node_ready_retries }}"
+      delay: "{{ upgrade_node_ready_delay }}"
+      until:
+        - upgrade_node_ready.rc == 0
+        - (upgrade_node_ready.stdout | from_json).status.nodeInfo.kubeletVersion == 'v' + kube_upgrade_version
+        - >-
+          (upgrade_node_ready.stdout | from_json).status.conditions
+          | selectattr('type', 'equalto', 'Ready')
+          | selectattr('status', 'equalto', 'True') | list | length > 0
+
+    - name: Verify the local control plane
+      when: inventory_hostname in groups['kube_masters']
+      block:
+        - name: Wait for the local API server to report the target version
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - --server=https://127.0.0.1:6443
+              - --tls-server-name=kubernetes
+              - version
+              - -o
+              - json
+          register: upgrade_node_api_version
+          changed_when: false
+          retries: "{{ upgrade_node_ready_retries }}"
+          delay: "{{ upgrade_node_ready_delay }}"
+          until:
+            - upgrade_node_api_version.rc == 0
+            - (upgrade_node_api_version.stdout | from_json).serverVersion.gitVersion == 'v' + kube_upgrade_version
+
+        - name: Wait for the local API server readiness checks
+          ansible.builtin.command:
+            argv:
+              - kubectl
+              - --kubeconfig=/etc/kubernetes/admin.conf
+              - --server=https://127.0.0.1:6443
+              - --tls-server-name=kubernetes
+              - get
+              - --raw=/readyz
+          register: upgrade_node_api_ready
+          changed_when: false
+          retries: "{{ upgrade_node_ready_retries }}"
+          delay: "{{ upgrade_node_ready_delay }}"
+          until: upgrade_node_api_ready.rc == 0
+
+    - name: Uncordon the healthy upgraded node
+      ansible.builtin.command: kubectl uncordon {{ upgrade_node_name }}
+      delegate_to: "{{ groups['kube_masters'][0] }}"
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      changed_when: true
+
+  rescue:
+    - name: Stop the rollout after an upgrade failure
+      ansible.builtin.fail:
+        msg: >-
+          Upgrade failed on {{ upgrade_node_name }}. The node has not been automatically uncordoned.
+          Diagnose the failed task and node health, then rerun with the same kube_upgrade_version.
+
+  always:
+    - name: Restore Kubernetes package holds
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop:
+        - kubeadm
+        - kubelet
+        - kubectl

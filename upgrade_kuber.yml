@@ -1,13 +1,41 @@
 ---
-- name: Change the package repository
+- name: Validate the upgrade target
   hosts: kube_cluster
-  become: true
-  roles:
-    - node
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require an exact Kubernetes upgrade version
+      ansible.builtin.assert:
+        that:
+          - kube_upgrade_version | default('') is match('^1\.[0-9]+\.[0-9]+$')
+          - groups['kube_masters'] | default([]) | length > 0
+          - groups['kube_masters'] | default([]) | intersect(groups['kube_workers'] | default([])) | length == 0
+        fail_msg: >-
+          Set kube_upgrade_version to an exact stable version, for example
+          -e kube_upgrade_version=1.36.1, and include kube_masters in the inventory.
 
-- name: Upgrade nodes one by one
-  hosts: kube_masters:kube_workers
+- name: Upgrade the first control plane
+  hosts: kube_masters[0]
   become: true
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - upgrade_node
+
+- name: Upgrade the remaining control planes one by one
+  hosts: kube_masters[1:]
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  roles:
+    - upgrade_node
+
+- name: Upgrade workers one by one
+  hosts: kube_workers
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
   serial: 1
   roles:
     - upgrade_node
@@ -15,6 +43,8 @@
 - name: Check cluster
   hosts: kube_masters[0]
   become: true
+  gather_facts: false
+  any_errors_fatal: true
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   tasks:
