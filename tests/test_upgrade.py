@@ -103,7 +103,7 @@ class UpgradeWorkflowTests(unittest.TestCase):
             # Put workers first to ensure the workflow does not rely on inventory ordering.
             inventory = {"all": {"children": {"kube_cluster": {"children": {
                 "kube_workers": {"hosts": {HOSTS[3]: nodevars[HOSTS[3]]}},
-                "kube_masters": {"hosts": {host: nodevars[host] for host in HOSTS[:3]}},
+                "kube_control_planes": {"hosts": {host: nodevars[host] for host in HOSTS[:3]}},
             }}}}}
             (fixture / "inventory.yml").write_text(yaml.safe_dump(inventory, sort_keys=False))
             statefile = fixture / "state.json"

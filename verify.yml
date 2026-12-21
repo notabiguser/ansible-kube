@@ -9,7 +9,7 @@
         preflight_check_installed_version: false
 
 - name: Verify Kubernetes, Cilium, DNS and the API endpoints
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   gather_facts: false
   become: true
   any_errors_fatal: true

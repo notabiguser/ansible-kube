@@ -8,14 +8,14 @@
       ansible.builtin.assert:
         that:
           - kube_upgrade_version | default('') is match('^1\.[0-9]+\.[0-9]+$')
-          - groups['kube_masters'] | default([]) | length > 0
-          - groups['kube_masters'] | default([]) | intersect(groups['kube_workers'] | default([])) | length == 0
+          - groups['kube_control_planes'] | default([]) | length > 0
+          - groups['kube_control_planes'] | default([]) | intersect(groups['kube_workers'] | default([])) | length == 0
         fail_msg: >-
           Set kube_upgrade_version to an exact stable version, for example
-          -e kube_upgrade_version=1.36.1, and include kube_masters in the inventory.
+          -e kube_upgrade_version=1.36.8, and include kube_control_planes in the inventory.
 
 - name: Upgrade the first control plane
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -23,7 +23,7 @@
     - upgrade_node
 
 - name: Upgrade the remaining control planes one by one
-  hosts: kube_masters[1:]
+  hosts: kube_control_planes[1:]
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -41,7 +41,7 @@
     - upgrade_node
 
 - name: Check cluster
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   become: true
   gather_facts: false
   any_errors_fatal: true

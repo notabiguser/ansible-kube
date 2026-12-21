@@ -100,7 +100,7 @@ def run_lifecycle(playbook, *, variables=None, facts=None, state=None, limit=Non
                 "test_facts": {**host_facts(index), **(facts or {}).get(host, {})},
             }
         inventory = {"all": {"children": {"kube_cluster": {"children": {
-            "kube_masters": {"hosts": {host: nodevars[host] for host in HOSTS[:3]}},
+            "kube_control_planes": {"hosts": {host: nodevars[host] for host in HOSTS[:3]}},
             "kube_workers": {"hosts": {HOSTS[3]: nodevars[HOSTS[3]]}},
         }}}}}
         (fixture / "inventory.yml").write_text(yaml.safe_dump(inventory, sort_keys=False))

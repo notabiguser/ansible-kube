@@ -19,11 +19,11 @@
 - name: Validate the cluster inventory and component settings
   ansible.builtin.assert:
     that:
-      - groups['kube_masters'] | default([]) | length > 0
-      - groups['kube_masters'] | length is not divisibleby(2)
-      - groups['kube_masters'] | intersect(groups['kube_workers'] | default([])) | length == 0
-      - groups['kube_cluster'] | difference(groups['kube_masters'] + (groups['kube_workers'] | default([]))) | length == 0
-      - (groups['kube_masters'] + (groups['kube_workers'] | default([]))) | difference(groups['kube_cluster']) | length == 0
+      - groups['kube_control_planes'] | default([]) | length > 0
+      - groups['kube_control_planes'] | length is not divisibleby(2)
+      - groups['kube_control_planes'] | intersect(groups['kube_workers'] | default([])) | length == 0
+      - groups['kube_cluster'] | difference(groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | length == 0
+      - (groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | difference(groups['kube_cluster']) | length == 0
       - kube_version is match('^1\.[0-9]+\.[0-9]+$')
       - kube_version is version('1.31.0', '>=')
       - kube_vip_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
@@ -67,7 +67,7 @@
       {{ {'vip': kube_vip_address, 'pod_cidr': kube_pod_cidr, 'service_cidr': kube_service_cidr,
           'node_addresses': groups['kube_cluster'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list,
           'interface_cidr': preflight_interface_ipv4.address ~ '/' ~ preflight_interface_ipv4.netmask,
-          'check_vip_subnet': inventory_hostname in groups['kube_masters']} | kube_network_errors }}
+          'check_vip_subnet': inventory_hostname in groups['kube_control_planes']} | kube_network_errors }}
 
 - name: Check existing Kubernetes packages before installation
   when: preflight_check_installed_version | bool

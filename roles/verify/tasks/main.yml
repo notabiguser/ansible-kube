@@ -23,7 +23,7 @@
     - name: Check each registered role against the inventory
       ansible.builtin.assert:
         that:
-          - "('node-role.kubernetes.io/control-plane' in verify_labels) == (item.verify_host in groups['kube_masters'])"
+          - "('node-role.kubernetes.io/control-plane' in verify_labels) == (item.verify_host in groups['kube_control_planes'])"
         fail_msg: The registered role for {{ item.verify_host }} differs from the inventory.
       vars:
         verify_labels: "{{ (item.stdout | from_json).metadata.labels | default({}) }}"
@@ -57,7 +57,7 @@
           - get
           - --raw=/readyz
       delegate_to: "{{ item }}"
-      loop: "{{ groups['kube_masters'] }}"
+      loop: "{{ groups['kube_control_planes'] }}"
       changed_when: false
       register: verify_api_ready
       retries: "{{ verify_ready_retries }}"
@@ -75,7 +75,7 @@
           - -o
           - json
       delegate_to: "{{ item }}"
-      loop: "{{ groups['kube_masters'] }}"
+      loop: "{{ groups['kube_control_planes'] }}"
       changed_when: false
       register: verify_api_version
       retries: "{{ verify_ready_retries }}"

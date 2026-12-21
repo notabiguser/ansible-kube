@@ -1,6 +1,6 @@
 ---
 - name: Validate a complete cluster teardown
-  hosts: kube_cluster:kube_masters:kube_workers
+  hosts: kube_cluster:kube_control_planes:kube_workers
   gather_facts: false
   any_errors_fatal: true
   tasks:
@@ -13,9 +13,9 @@
     - name: Require the complete cluster inventory for reset
       ansible.builtin.assert:
         that:
-          - groups['kube_masters'] | default([]) | length > 0
+          - groups['kube_control_planes'] | default([]) | length > 0
           - groups['kube_cluster'] | default([]) | sort == ansible_play_hosts_all | sort
-          - (groups['kube_masters'] + (groups['kube_workers'] | default([]))) | sort == ansible_play_hosts_all | sort
+          - (groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | sort == ansible_play_hosts_all | sort
           - ansible_user is defined
         fail_msg: Use the complete inventory without --limit. Each cluster host must have one role and an explicit SSH user.
 
@@ -29,7 +29,7 @@
     - reset_node
 
 - name: Reset the remaining control planes one by one
-  hosts: kube_masters[1:]
+  hosts: kube_control_planes[1:]
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -38,7 +38,7 @@
     - reset_node
 
 - name: Reset the first control plane last
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   become: true
   gather_facts: false
   any_errors_fatal: true

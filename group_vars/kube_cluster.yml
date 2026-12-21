@@ -1,5 +1,5 @@
 ---
-kube_version: "1.36.1"
+kube_version: "1.36.8"
 kube_pod_cidr: "10.244.0.0/16"
 kube_service_cidr: "10.96.0.0/12"
 kube_dns_domain: cluster.local

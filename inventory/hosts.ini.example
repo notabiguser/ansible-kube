@@ -3,13 +3,15 @@
 ansible_user=debian
 
 [kube_cluster:children]
-kube_masters
+kube_control_planes
 kube_workers
 
-[kube_masters]
-control-plane-1 ansible_host=192.168.1.101
-control-plane-2 ansible_host=192.168.1.102
-control-plane-3 ansible_host=192.168.1.103
+[kube_control_planes]
+control-plane-01 ansible_host=192.168.1.101
+control-plane-02 ansible_host=192.168.1.102
+control-plane-03 ansible_host=192.168.1.103
 
 [kube_workers]
-worker-1 ansible_host=192.168.1.104
+worker-01 ansible_host=192.168.1.104
+worker-02 ansible_host=192.168.1.105
+worker-03 ansible_host=192.168.1.106

@@ -30,11 +30,11 @@ python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 ansible-galaxy collection install -r requirements.yml
-cp -i inventory/hosts.ini.example inventory/hosts.local.ini
+cp inventory/hosts.ini.example inventory/hosts.local.ini
 ```
 
 1. Edit `inventory/hosts.local.ini` with your SSH user and VM addresses. The first
-   host in `kube_masters` initializes the cluster. Git ignores the local inventory.
+   host in `kube_control_planes` initializes the cluster. Git ignores the local inventory.
 2. Review [group_vars/kube_cluster.yml](group_vars/kube_cluster.yml). Set
    `kube_vip_address` to your reserved VIP and check the network ranges. Set
    `kube_vip_interface` per control plane if the default interface is unsuitable.
@@ -75,7 +75,7 @@ Back up cluster and application data before maintenance. For a patch upgrade
 or the next minor release, replace the example target with an available exact version.
 
 ```bash
-ansible-playbook upgrade_kuber.yml -e kube_upgrade_version=1.36.2
+ansible-playbook upgrade_kuber.yml -e kube_upgrade_version=1.36.8
 ```
 
 After success, set `kube_version` to that version and run `verify.yml`.
@@ -99,5 +99,7 @@ python3 -m unittest discover -s tests -v
 
 The [testing guide](docs/testing.md) covers local checks and disposable VM
 tests. `make help` lists optional shortcuts.
+
+## License
 
 Licensed under [MIT](LICENSE).

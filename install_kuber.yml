@@ -16,7 +16,7 @@
     - node
 
 - name: Init cluster on the first control plane
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   gather_facts: false
   become: true
   any_errors_fatal: true
@@ -24,7 +24,7 @@
     - init_control_plane
 
 - name: Join other control planes
-  hosts: kube_masters[1:]
+  hosts: kube_control_planes[1:]
   gather_facts: false
   become: true
   any_errors_fatal: true
@@ -41,7 +41,7 @@
     - join_node
 
 - name: Check cluster
-  hosts: kube_masters[0]
+  hosts: kube_control_planes[0]
   gather_facts: false
   become: true
   any_errors_fatal: true
