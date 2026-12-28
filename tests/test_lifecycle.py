@@ -22,6 +22,14 @@ class LifecycleWorkflowTests(unittest.TestCase):
         self.assert_success(result)
         self.assertEqual(state["events"], [])
 
+    def test_preflight_rejects_a_control_plane_listed_as_a_worker(self):
+        # The fixture treats all hosts after the first three as workers.
+        with mock.patch("lifecycle_support.HOSTS", (*HOSTS, "cp1")):
+            result, state = run_lifecycle(role_play("preflight"))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("disjoint control-plane/worker groups", result.stdout)
+        self.assertEqual(state["events"], [])
+
     def test_preflight_rejects_unsupported_os_and_architecture_before_mutation(self):
         for fact in ({"distribution": "Rocky"}, {"distribution_major_version": "12"}, {"architecture": "aarch64"}):
             with self.subTest(fact=fact):
