@@ -1,20 +1,22 @@
 # ansible-kuber
 
-Build a Kubernetes lab on Debian 13 with Ansible and kubeadm. The example uses
-three control planes with stacked etcd and one worker. kube-vip provides a
-stable API address. Cilium connects pods and kube-proxy handles Services.
+Build a Kubernetes lab on Debian 13 with Ansible and kubeadm. The
+[example inventory](inventory/hosts.ini.example) has three control plane nodes
+with stacked etcd and three workers. kube-vip provides a stable API address.
+Cilium connects pods and kube-proxy handles Services.
 
-The VMs share a single Proxmox host. Losing that host takes down the cluster.
-Add a second worker before testing workload availability during a drain.
+All six VMs share one Proxmox host. If that host goes down, so does the cluster.
+In a smaller lab, keep at least two workers to test workload availability
+during a drain.
 
 ## Before you start
 
-- **Controller** — Python 3.14 and SSH access to each VM.
-- **Nodes** — Debian 13 amd64, Python 3, and passwordless sudo for the inventory
-  user. The example uses 4 vCPUs, 4 GiB of RAM and 20 GiB of disk per VM.
-- **Network** — reserve an unused virtual IP (VIP) on the control planes' shared
-  network. Keep the node, pod and Service networks separate.
-- **Downloads** — allow access to the Debian and Kubernetes package repositories,
+- Install Python 3.14 on the controller and check that you can SSH into each VM.
+- Use Debian 13 amd64 with Python 3 on each node. The SSH user needs passwordless
+  sudo. Each VM in the example has 4 vCPUs, 4 GiB of RAM and 20 GiB of disk.
+- Reserve an unused virtual IP (VIP) on the network shared by the control planes.
+  Keep the node, pod and Service networks separate.
+- Make sure the nodes can reach the Debian and Kubernetes package repositories,
   GitHub releases and the container registries.
 
 For the example infrastructure, [ansible-proxmox](https://github.com/notabiguser/ansible-proxmox)
@@ -71,17 +73,23 @@ See [local access](docs/operations.md#local-access) to use kubectl or
 
 ## Maintenance
 
-Back up cluster and application data before maintenance. For a patch upgrade
-or the next minor release, replace the example target with an available exact version.
+Back up cluster and application data before maintenance. Choose a newer patch
+in the current minor release or a version from the next minor release.
+
+This example upgrades Kubernetes from `1.36.7` to `1.36.8`. Skip it if your
+cluster already runs `1.36.8` or later.
 
 ```bash
 ansible-playbook upgrade_kuber.yml -e kube_upgrade_version=1.36.8
 ```
 
-After success, set `kube_version` to that version and run `verify.yml`.
-See [upgrade recovery](docs/operations.md#kubernetes-upgrade-recovery) for
-interrupted runs. [Cilium upgrades](docs/operations.md#cilium-upgrades) are
-a separate operation.
+Rerunning `upgrade_kuber.yml` with the same target still drains nodes and
+restarts kubelet. Use the same target to
+[resume an interrupted upgrade](docs/operations.md#kubernetes-upgrade-recovery).
+
+After a successful upgrade, set `kube_version` in `group_vars/kube_cluster.yml`
+to the new version and run `ansible-playbook verify.yml`.
+Upgrade [Cilium separately](docs/operations.md#cilium-upgrades).
 
 **Reset destroys the cluster.** Review [what reset removes](docs/operations.md#reset-boundaries)
 and confirm the target inventory before running this command on a disposable lab.
