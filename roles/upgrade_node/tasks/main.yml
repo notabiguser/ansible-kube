@@ -90,6 +90,10 @@
 
 - name: Verify control planes were upgraded before dependent nodes
   when: inventory_hostname != groups['kube_control_planes'][0]
+  vars:
+    upgrade_node_prerequisites: >-
+      {{ groups['kube_control_planes'] if inventory_hostname in groups['kube_workers']
+         else groups['kube_control_planes'][:1] }}
   block:
     - name: Require the cluster configuration to be at the target version
       ansible.builtin.assert:
@@ -108,7 +112,7 @@
           - -o
           - json
       delegate_to: "{{ item }}"
-      loop: "{{ groups['kube_control_planes'] if inventory_hostname in groups['kube_workers'] else [groups['kube_control_planes'][0]] }}"
+      loop: "{{ upgrade_node_prerequisites }}"
       register: upgrade_node_control_plane_versions
       changed_when: false
       check_mode: false
@@ -121,6 +125,46 @@
       loop: "{{ upgrade_node_control_plane_versions.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: Resolve prerequisite node identities from their kubelet credentials
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/kubelet.conf auth whoami -o json
+      delegate_to: "{{ item }}"
+      loop: "{{ upgrade_node_prerequisites }}"
+      register: upgrade_node_prerequisite_identities
+      changed_when: false
+      check_mode: false
+
+    - name: Read prerequisite control plane nodes
+      ansible.builtin.command: kubectl get node {{ upgrade_node_prerequisite_name }} -o json
+      vars:
+        upgrade_node_prerequisite_name: >-
+          {{ (item.stdout | from_json).status.userInfo.username | regex_replace('^system:node:', '', mandatory_count=1) }}
+      delegate_to: "{{ groups['kube_control_planes'][0] }}"
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      loop: "{{ upgrade_node_prerequisite_identities.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      register: upgrade_node_prerequisite_nodes
+      changed_when: false
+      check_mode: false
+
+    - name: Require completed upgrades on prerequisite control planes
+      ansible.builtin.assert:
+        that:
+          - >-
+            upgrade_node_prerequisite_index != 0 or
+            (item.metadata.annotations | default({})).get('ansible-kuber/cluster-upgrade-version') == kube_upgrade_version
+          - item.status.nodeInfo.kubeletVersion == 'v' + kube_upgrade_version
+          - >-
+            item.status.conditions | selectattr('type', 'equalto', 'Ready')
+            | selectattr('status', 'equalto', 'True') | list | length > 0
+          - not (item.spec.unschedulable | default(false))
+        fail_msg: Finish upgrading {{ item.metadata.name }} before selecting this node with --limit.
+      loop: "{{ upgrade_node_prerequisite_nodes.results | map(attribute='stdout') | map('from_json') }}"
+      loop_control:
+        index_var: upgrade_node_prerequisite_index
+        label: "{{ item.metadata.name }}"
 
 - name: Upgrade and verify the node
   block:

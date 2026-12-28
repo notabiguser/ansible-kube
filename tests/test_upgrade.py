@@ -225,6 +225,22 @@ class UpgradeWorkflowTests(unittest.TestCase):
                 self.assertFalse(any(event["module"] != "command" for event in state["events"]))
                 self.assertFalse(state["nodes"][HOSTS[3]]["cordoned"])
 
+    def test_limited_worker_upgrade_rejects_unfinished_control_planes(self):
+        for host, change in (
+            (HOSTS[0], {"annotations": {}}),
+            (HOSTS[1], {"running": "1.35.1"}),
+            (HOSTS[2], {"ready": False}),
+            (HOSTS[1], {"cordoned": True}),
+        ):
+            with self.subTest(host=host, change=change):
+                state = initial_state("1.36.1")
+                state["nodes"][HOSTS[0]]["annotations"] = {"ansible-kuber/cluster-upgrade-version": "1.36.1"}
+                state["nodes"][host].update(change)
+                result, blocked = self.run_upgrade(state, limit=HOSTS[3])
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f"Finish upgrading {state['nodes'][host]['name']}", result.stdout)
+                self.assertEqual(blocked["nodes"], state["nodes"])
+
     def test_partial_first_control_plane_apply_is_retried(self):
         state = initial_state()
         state["fail_apply_after_config"] = True
@@ -234,6 +250,13 @@ class UpgradeWorkflowTests(unittest.TestCase):
         self.assertNotIn("ansible-kuber/cluster-upgrade-version", failed["nodes"][HOSTS[0]].get("annotations", {}))
         failed["fail_apply_after_config"] = False
         failed["events"] = []
+
+        result, blocked = self.run_upgrade(failed, limit=HOSTS[1])
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("before selecting", result.stdout)
+        self.assertFalse(any(event.get("argv", [])[:2] == ["kubectl", "drain"] for event in blocked["events"]))
+        self.assertEqual(blocked["nodes"], failed["nodes"])
+
         result, recovered = self.run_upgrade(failed)
         self.assert_success(result)
         self.assertTrue(any(event.get("argv", [])[:3] == ["kubeadm", "upgrade", "apply"] for event in recovered["events"]))
