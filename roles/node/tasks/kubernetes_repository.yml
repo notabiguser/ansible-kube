@@ -10,7 +10,10 @@
   ansible.builtin.deb822_repository:
     name: kubernetes
     types: deb
-    uris: "https://pkgs.k8s.io/core:/stable:/v{{ node_kube_repository_version | default(kube_version.split('.')[:2] | join('.')) }}/deb/"
+    uris: "{{ node_kube_repository_url }}"
     suites: /
-    signed_by: "https://pkgs.k8s.io/core:/stable:/v{{ node_kube_repository_version | default(kube_version.split('.')[:2] | join('.')) }}/deb/Release.key"
+    signed_by: "{{ node_kube_repository_url }}Release.key"
     state: present
+  vars:
+    node_kube_minor: "{{ node_kube_repository_version | default(kube_version.split('.')[:2] | join('.')) }}"
+    node_kube_repository_url: "https://pkgs.k8s.io/core:/stable:/v{{ node_kube_minor }}/deb/"
