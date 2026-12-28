@@ -3,7 +3,7 @@
 import importlib.util
 import unittest
 
-from test_upgrade import ROOT
+from lifecycle_support import ROOT
 
 
 spec = importlib.util.spec_from_file_location("cluster_validation", ROOT / "filter_plugins/validation.py")

@@ -6,8 +6,7 @@ import unittest
 from jinja2 import Environment, StrictUndefined
 import yaml
 
-from lifecycle_support import host_facts
-from test_upgrade import ROOT
+from lifecycle_support import ROOT, host_facts
 
 
 def render(relative_path, **overrides):

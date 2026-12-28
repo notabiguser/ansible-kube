@@ -1,48 +1,14 @@
-"""Run the actual upgrade playbook against a local, fail-closed host simulator.
+"""Test rolling upgrades and failure recovery with simulated hosts."""
 
-Requires ansible-playbook and PyYAML. Run: python3 -m unittest discover -s tests -v
-Only effectful modules are replaced in a temporary copy. Ansible evaluates the
-production play order, host selection, conditions, assertions and role includes.
-No host connections, package managers, kubeadm or kubectl are executed.
-"""
-
-import copy
-import json
 import os
-from pathlib import Path
-import re
 import shutil
-import subprocess
-import sys
-import tempfile
 import unittest
 from unittest import mock
 
-import yaml
+from lifecycle_support import DEBIAN_FACTS, cluster_inventory, run_playbook
 
 
-ROOT = Path(__file__).resolve().parents[1]
-SAFE_MODULES = {"assert", "debug", "fail", "set_fact", "meta", "include_tasks", "import_tasks", "include_role", "import_role"}
 HOSTS = ("cp_alias_1", "cp_alias_2", "cp_alias_3", "worker_alias")
-
-
-def instrument(value):
-    """Replace effectful modules, rejecting anything the simulator cannot handle."""
-    if isinstance(value, list):
-        return [instrument(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    result = {}
-    for key, child in value.items():
-        if re.fullmatch(r"\w+\.\w+\.\w+", key):
-            module = key.rsplit(".", 1)[-1]
-            if key.startswith("ansible.builtin.") and module in SAFE_MODULES:
-                result[key] = child
-            else:
-                result["mock_upgrade"] = {"module": module, "arguments": child}
-        else:
-            result[key] = instrument(child)
-    return result
 
 
 def initial_state(version="1.35.1"):
@@ -71,71 +37,24 @@ class UpgradeWorkflowTests(unittest.TestCase):
     maxDiff = None
 
     def run_upgrade(self, state, target="1.36.1", limit=None):
-        with tempfile.TemporaryDirectory(prefix="ansible-kuber-upgrade-") as directory:
-            fixture = Path(directory)
-            shutil.copytree(ROOT / "roles", fixture / "roles")
-            for path in (fixture / "roles").rglob("*.yml"):
-                path.write_text(yaml.safe_dump(instrument(yaml.safe_load(path.read_text())), sort_keys=False))
-            playbook = yaml.safe_load((ROOT / "upgrade_kuber.yml").read_text())
-            for play in playbook:
-                play["gather_facts"] = False
-            (fixture / "upgrade_kuber.yml").write_text(yaml.safe_dump(instrument(playbook), sort_keys=False))
-            shutil.copytree(ROOT / "tests/fixtures/action_plugins", fixture / "action_plugins")
-            shutil.copytree(ROOT / "tests/fixtures/connection_plugins", fixture / "connection_plugins")
-            nodevars = {
-                host: {
-                    "ansible_connection": "blocked",
-                    "ansible_become": False,
-                    "ansible_python_interpreter": sys.executable,
-                    "ansible_hostname": node["name"],
-                    "ansible_facts": {
-                        "hostname": node["name"],
-                        "fqdn": node["name"] + ".example.test",
-                        "os_family": "Debian",
-                        "distribution": "Debian",
-                        "distribution_version": "13.1",
-                        "distribution_major_version": "13",
-                        "architecture": "x86_64",
-                    },
-                }
-                for host, node in state["nodes"].items()
+        nodevars = {
+            host: {
+                "ansible_hostname": node["name"],
+                "ansible_facts": {
+                    "hostname": node["name"],
+                    "fqdn": node["name"] + ".example.test",
+                    **DEBIAN_FACTS,
+                },
             }
-            # Put workers first to ensure the workflow does not rely on inventory ordering.
-            inventory = {"all": {"children": {"kube_cluster": {"children": {
-                "kube_workers": {"hosts": {HOSTS[3]: nodevars[HOSTS[3]]}},
-                "kube_control_planes": {"hosts": {host: nodevars[host] for host in HOSTS[:3]}},
-            }}}}}
-            (fixture / "inventory.yml").write_text(yaml.safe_dump(inventory, sort_keys=False))
-            statefile = fixture / "state.json"
-            statefile.write_text(json.dumps(copy.deepcopy(state)))
-            (fixture / "ansible.cfg").write_text(
-                "[defaults]\ninventory = inventory.yml\nroles_path = roles\n"
-                "action_plugins = action_plugins\nconnection_plugins = connection_plugins\n"
-                "retry_files_enabled = False\nforks = 1\n"
-            )
-            variables = {"kube_version": "1.36.1", "upgrade_node_ready_retries": 2, "upgrade_node_ready_delay": 0}
-            if target is not None:
-                variables["kube_upgrade_version"] = target
-            (fixture / "vars.json").write_text(json.dumps(variables))
-            environment = os.environ.copy()
-            environment.update({
-                "ANSIBLE_CONFIG": str(fixture / "ansible.cfg"),
-                "ANSIBLE_INVENTORY": str(fixture / "inventory.yml"),
-                "ANSIBLE_LOCAL_TEMP": str(fixture / "tmp"),
-                "ANSIBLE_REMOTE_TEMP": str(fixture / "remote-tmp"),
-                "ANSIBLE_HOME": str(fixture / "ansible-home"),
-                "XDG_CACHE_HOME": str(fixture / "cache"),
-                "ANSIBLE_NOCOLOR": "1",
-                "UPGRADE_TEST_STATE": str(statefile),
-            })
-            command = ["ansible-playbook", "upgrade_kuber.yml", "-e", "@vars.json"]
-            if limit is not None:
-                command.extend(["--limit", limit])
-            result = subprocess.run(
-                command,
-                cwd=fixture, env=environment, capture_output=True, text=True, timeout=90,
-            )
-            return result, json.loads(statefile.read_text())
+            for host, node in state["nodes"].items()
+        }
+        # Put workers first to ensure the workflow does not rely on inventory ordering.
+        inventory = cluster_inventory(nodevars, kube_workers=HOSTS[3:], kube_control_planes=HOSTS[:3])
+        variables = {"kube_version": "1.36.1", "upgrade_node_ready_retries": 2, "upgrade_node_ready_delay": 0}
+        if target is not None:
+            variables["kube_upgrade_version"] = target
+        return run_playbook("upgrade_kuber.yml", simulator="upgrade", inventory=inventory,
+                            variables=variables, state=state, limit=limit)
 
     def assert_success(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
