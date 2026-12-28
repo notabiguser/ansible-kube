@@ -76,6 +76,17 @@ class LifecycleWorkflowTests(unittest.TestCase):
         self.assert_success(result)
         self.assertTrue(all(event["module"] == "command" for event in state["events"]))
 
+    def test_repository_and_signing_key_use_the_same_kubernetes_minor(self):
+        for overrides, minor in (({}, "1.35"), ({"node_kube_repository_version": "1.36"}, "1.36")):
+            with self.subTest(minor=minor):
+                result, state = run_lifecycle(role_play("node", "cp1", "kubernetes_repository"),
+                                              variables={"kube_version": "1.35.1", **overrides})
+                self.assert_success(result)
+                repo = next(event["arguments"] for event in state["events"] if event["module"] == "deb822_repository")
+                url = f"https://pkgs.k8s.io/core:/stable:/v{minor}/deb/"
+                self.assertEqual(repo["uris"], url)
+                self.assertEqual(repo["signed_by"], url + "Release.key")
+
     def test_debian_containerd_uses_systemd_and_cilium(self):
         result, state = run_lifecycle(role_play("node", "cp1", "install_packages"))
         self.assert_success(result)
