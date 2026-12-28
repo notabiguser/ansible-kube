@@ -21,9 +21,9 @@
     that:
       - groups['kube_control_planes'] | default([]) | length > 0
       - groups['kube_control_planes'] | length is not divisibleby(2)
-      - groups['kube_control_planes'] | intersect(groups['kube_workers'] | default([])) | length == 0
-      - groups['kube_cluster'] | difference(groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | length == 0
-      - (groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | difference(groups['kube_cluster']) | length == 0
+      - >-
+        (groups['kube_control_planes'] + (groups['kube_workers'] | default([]))) | sort(case_sensitive=true)
+        == groups['kube_cluster'] | sort(case_sensitive=true)
       - kube_version is match('^1\.[0-9]+\.[0-9]+$')
       - kube_version is version('1.31.0', '>=')
       - kube_vip_version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
