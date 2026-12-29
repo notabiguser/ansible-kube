@@ -5,9 +5,8 @@ live scenarios and record results against the revision you tested.
 
 ## Local checks
 
-Install [the development dependencies](../requirements-dev.txt) and the
-collection versions in [requirements.yml](../requirements.yml). Run these
-commands from the repository root.
+Install [the development dependencies](../requirements-dev.txt), then run
+these commands from the repository root.
 
 ```bash
 ansible-lint --offline .

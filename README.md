@@ -31,7 +31,6 @@ Run these commands from the repository root on the controller.
 python3.14 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-ansible-galaxy collection install -r requirements.yml
 cp inventory/hosts.ini.example inventory/hosts.local.ini
 ```
 
