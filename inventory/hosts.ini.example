@@ -1,6 +1,7 @@
 # Copy to inventory/hosts.local.ini and replace the example addresses.
 [kube_cluster:vars]
 ansible_user=debian
+ansible_ssh_private_key_file=~/.ssh/id_ed25519
 
 [kube_cluster:children]
 kube_control_planes

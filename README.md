@@ -106,7 +106,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 The [testing guide](docs/testing.md) covers local checks and disposable VM
-tests. `make help` lists optional shortcuts.
+tests.
 
 ## License
 

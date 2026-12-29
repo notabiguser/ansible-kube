@@ -130,9 +130,9 @@ Plan a separate migration or rebuild a disposable lab to change networking modes
 ## Reset boundaries
 
 Reset requires the complete inventory and explicit confirmation. Review
-`ansible-playbook reset_kuber.yml --list-hosts` first. Only proceed on a
-disposable cluster with `ansible-playbook reset_kuber.yml -e kube_reset_confirm=true`
-or `make reset CONFIRM=true`.
+`ansible-playbook reset_kuber.yml --list-hosts` first. Only run
+`ansible-playbook reset_kuber.yml -e kube_reset_confirm=true` on a disposable
+cluster.
 
 Reset starts with workers, then processes the additional control planes one at
 a time, leaving the first control plane for last. It invokes `kubeadm reset` when
