@@ -108,14 +108,29 @@ class LifecycleWorkflowTests(unittest.TestCase):
         self.assertIn("containerd 1.7", result.stdout)
         self.assertNotIn("/etc/containerd/config.toml", state["nodes"]["cp1"]["files"])
 
-    def test_cilium_cli_is_replaced_when_its_version_changes(self):
-        state = lifecycle_state()
-        state["cilium_cli"] = "v0.19.0"
-        with mock.patch.dict(os.environ, {"ANSIBLE_INVENTORY": "/does/not/exist"}):
-            result, state = run_lifecycle(role_play("init_control_plane", "cp1", "install_cilium"), state=state)
+    @mock.patch.dict(os.environ, {"ANSIBLE_INVENTORY": "/does/not/exist"})
+    def test_cilium_cli_is_verified_after_install_or_replacement(self):
+        for version in (None, "v0.19.0"):
+            with self.subTest(version=version):
+                state = lifecycle_state()
+                state["cilium_cli"] = version
+                result, state = run_lifecycle(role_play("init_control_plane", "cp1", "install_cilium"), state=state)
+                self.assert_success(result)
+                self.assertEqual(state["cilium_cli"], "v0.20.2")
+                events = state["events"]
+                download = next(event for event in events if event["module"] == "get_url")
+                self.assertIn("checksum", download["arguments"])
+                install = next(i for i, event in enumerate(events) if event["module"] == "unarchive")
+                self.assertIn(["/usr/local/bin/cilium", "version", "--client"],
+                              [event.get("argv") for event in events[install + 1:]])
+
+    def test_current_cilium_cli_is_checked_once(self):
+        result, state = run_lifecycle(role_play("init_control_plane", "cp1", "install_cilium"))
         self.assert_success(result)
-        self.assertEqual(state["cilium_cli"], "v0.20.2")
-        self.assertTrue(any(event["module"] == "get_url" and "checksum" in event["arguments"] for event in state["events"]))
+        checks = [event for event in state["events"]
+                  if event.get("argv") == ["/usr/local/bin/cilium", "version", "--client"]]
+        self.assertEqual(len(checks), 1)
+        self.assertFalse(any(event["module"] in ("get_url", "unarchive") for event in state["events"]))
 
     def test_cilium_version_drift_is_rejected_without_an_implicit_network_upgrade(self):
         state = lifecycle_state()
@@ -189,6 +204,16 @@ class LifecycleWorkflowTests(unittest.TestCase):
             self.assertEqual("simulated-certificate-key" in argv, host != "worker1")
         self.assertNotIn("kube_vip_kubeconfig", state["nodes"]["worker1"])
 
+    def test_join_rejects_mismatched_kubeadm_before_issuing_credentials(self):
+        for host in ("cp1", "worker1"):
+            with self.subTest(host=host):
+                state = lifecycle_state()
+                state["nodes"][host]["binary_versions"] = {"kubeadm": "1.35.1"}
+                result, state = run_lifecycle(role_play("join_node", "cp2:worker1"), state=state)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("Use the same kubeadm version", result.stdout)
+                self.assertFalse(any(event.get("argv", [])[:2] == ["kubeadm", "token"] for event in state["events"]))
+
     def test_join_rerun_checks_identity_without_issuing_new_credentials(self):
         state = lifecycle_state()
         for node in state["nodes"].values():
@@ -196,6 +221,8 @@ class LifecycleWorkflowTests(unittest.TestCase):
         result, state = run_lifecycle(role_play("join_node", "cp2:worker1"), state=state)
         self.assert_success(result)
         commands = [event for event in state["events"] if "argv" in event]
+        version_hosts = [event["host"] for event in commands if event["argv"][:2] == ["kubeadm", "version"]]
+        self.assertCountEqual(version_hosts, ["cp1", "cp2", "worker1"])
         self.assertEqual([event["host"] for event in commands if "whoami" in event["argv"]], ["cp2", "worker1"])
         self.assertFalse(any(event["argv"][0] == "kubeadm" and event["argv"][1] != "version" for event in commands))
 

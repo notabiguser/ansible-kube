@@ -2,6 +2,8 @@
 - name: Manage the pinned Cilium installation
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
+  vars:
+    init_control_plane_cilium_cli_pattern: '(?m)^cilium-cli:\s+{{ cilium_cli_version | regex_escape }}(?:\s|$)'
   block:
     - name: Read the installed Cilium agent
       ansible.builtin.command: kubectl get daemonset cilium --namespace kube-system --ignore-not-found -o json
@@ -61,8 +63,7 @@
       when: >-
         not init_control_plane_cilium_cli.stat.exists
         or init_control_plane_cilium_cli_version.rc | default(1) != 0
-        or not (init_control_plane_cilium_cli_version.stdout | default('')
-                is search('(?m)^cilium-cli:\s+' + (cilium_cli_version | regex_escape) + '(?:\s|$)'))
+        or init_control_plane_cilium_cli_version.stdout | default('') is not search(init_control_plane_cilium_cli_pattern)
       block:
         - name: Create the protected download cache
           ansible.builtin.file:
@@ -90,18 +91,16 @@
             group: root
             mode: "0755"
 
-    - name: Verify the configured Cilium CLI version
-      ansible.builtin.command: /usr/local/bin/cilium version --client
-      register: init_control_plane_cilium_cli_installed
-      changed_when: false
+        - name: Verify the configured Cilium CLI version
+          ansible.builtin.command: /usr/local/bin/cilium version --client
+          register: init_control_plane_cilium_cli_installed
+          changed_when: false
 
-    - name: Require the configured Cilium CLI version
-      ansible.builtin.assert:
-        that:
-          - >-
-            init_control_plane_cilium_cli_installed.stdout
-            is search('(?m)^cilium-cli:\s+' + (cilium_cli_version | regex_escape) + '(?:\s|$)')
-        fail_msg: The installed Cilium CLI does not report the configured version.
+        - name: Require the configured Cilium CLI version
+          ansible.builtin.assert:
+            that:
+              - init_control_plane_cilium_cli_installed.stdout is search(init_control_plane_cilium_cli_pattern)
+            fail_msg: The installed Cilium CLI does not report the configured version.
 
     - name: Install the pinned Cilium release on a new cluster
       ansible.builtin.command:
