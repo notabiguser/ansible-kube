@@ -1,4 +1,4 @@
 ansible==15.1.0
 ansible-core==2.22.1
 ansible-lint==26.11.1
-PyYAML==6.0.3
+PyYAML==6.0.5
