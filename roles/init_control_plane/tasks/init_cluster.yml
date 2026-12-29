@@ -86,7 +86,7 @@
           - init_control_plane_existing_config.networking.dnsDomain == kube_dns_domain
         fail_msg: >-
           The existing cluster differs from this installation configuration.
-          Use upgrade_kuber.yml for Kubernetes version changes. Changing cluster
+          Use upgrade_kube.yml for Kubernetes version changes. Changing cluster
           networks or the API endpoint requires a separate migration; install
           does not rewrite an existing cluster.
       vars:

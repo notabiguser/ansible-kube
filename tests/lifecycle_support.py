@@ -103,7 +103,7 @@ def cluster_inventory(nodevars, **groups):
 def run_playbook(playbook, *, simulator, inventory, variables, state, limit=None):
     """Run a temporary copy of a playbook and return its result and simulated state."""
     mock_module = f"mock_{simulator}"
-    with tempfile.TemporaryDirectory(prefix=f"ansible-kuber-{simulator}-") as directory:
+    with tempfile.TemporaryDirectory(prefix=f"ansible-kube-{simulator}-") as directory:
         fixture = Path(directory)
         shutil.copytree(ROOT / "roles", fixture / "roles")
         for path in (fixture / "roles").rglob("*.yml"):

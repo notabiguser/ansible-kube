@@ -93,7 +93,7 @@
         that:
           - item.rc != 0 or item.stdout | trim is search(item.item.pattern)
         fail_msg: >-
-          An installed Kubernetes binary differs from kube_version. Use upgrade_kuber.yml for version changes,
+          An installed Kubernetes binary differs from kube_version. Use upgrade_kube.yml for version changes,
           or reset disposable nodes before a fresh installation.
       loop: "{{ preflight_binary_versions.results }}"
       loop_control:

@@ -29,12 +29,12 @@ For each run, record the Git revision, Debian image/build, kernel, controller
 Python and Ansible versions, containerd version, Kubernetes version, kube-vip
 version, Cilium version, node resources, network layout and test date.
 
-- [ ] Run `ansible-playbook install_kuber.yml`, then `ansible-playbook verify.yml`.
+- [ ] Run `ansible-playbook install_kube.yml`, then `ansible-playbook verify.yml`.
   Confirm every inventory node has the expected role, reports the configured
   version and becomes Ready.
   Confirm kube-vip uses `admin.conf` after bootstrap and all system workloads
   reach their expected availability. Confirm the user receives
-  `~/.kube/ansible-kuber.conf` without replacing an existing `~/.kube/config`.
+  `~/.kube/ansible-kube.conf` without replacing an existing `~/.kube/config`.
 - [ ] Run installation again with the same inputs. Check for unexpected
   package replacements, runtime restarts or duplicate joins.
 - [ ] Run `ansible-playbook verify.yml -e kube_verify_connectivity=true` and
@@ -42,7 +42,7 @@ version, Cilium version, node resources, network layout and test date.
 - [ ] Add a fresh worker to the inventory, rerun installation,
   and verify that the new node joins without disrupting existing nodes.
 - [ ] Select an available later patch in the same minor, run
-  `upgrade_kuber.yml` with the exact target, and verify every node's package,
+  `upgrade_kube.yml` with the exact target, and verify every node's package,
   API-reported kubelet version and readiness.
 - [ ] Review the release notes and select the next supported minor. Confirm
   the first control plane upgrades first and all control planes are healthy
@@ -55,9 +55,9 @@ version, Cilium version, node resources, network layout and test date.
 - [ ] Observe API requests through the VIP, stop the VM
   holding it, and record the interruption and reassignment. Restore the VM and
   verify the cluster again. This tests VM failure tolerance on the shared host.
-- [ ] On the disposable lab, run `ansible-playbook reset_kuber.yml` without
+- [ ] On the disposable lab, run `ansible-playbook reset_kube.yml` without
   confirmation and verify it stops before changing any hosts. Then run
-  `ansible-playbook reset_kuber.yml -e kube_reset_confirm=true`. Confirm
+  `ansible-playbook reset_kube.yml -e kube_reset_confirm=true`. Confirm
   workers reset first and the first control plane resets last. Inspect residual
   Cilium and kube-proxy state and check unrelated kubeconfigs were preserved.
   Record any manual cleanup, reinstall and rerun verification.

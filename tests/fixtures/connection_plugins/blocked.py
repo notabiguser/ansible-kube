@@ -8,7 +8,7 @@ name: blocked
 short_description: Block host connections during upgrade regression tests
 description:
   - This test-only connection plugin refuses every host operation.
-author: ansible-kuber contributors
+author: ansible-kube contributors
 """
 
 

@@ -64,7 +64,7 @@ class LifecycleWorkflowTests(unittest.TestCase):
                 state["nodes"][HOSTS[1]]["binary_versions"] = {binary: "1.35.1"}
                 result, state = run_lifecycle(role_play("preflight"), state=state)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                self.assertIn("upgrade_kuber.yml", result.stdout)
+                self.assertIn("upgrade_kube.yml", result.stdout)
                 self.assertTrue(state["events"])
                 self.assertTrue(all(event["module"] == "command" for event in state["events"]))
 
@@ -177,7 +177,7 @@ class LifecycleWorkflowTests(unittest.TestCase):
                                       variables={"ansible_user": "root"})
         self.assert_success(result)
         copies = [event for event in state["events"] if event["module"] == "copy"]
-        self.assertEqual([event["arguments"]["dest"] for event in copies], ["/root/.kube/ansible-kuber.conf"])
+        self.assertEqual([event["arguments"]["dest"] for event in copies], ["/root/.kube/ansible-kube.conf"])
 
     def test_install_joins_control_planes_before_workers_and_protects_credentials(self):
         state = lifecycle_state()
@@ -185,7 +185,7 @@ class LifecycleWorkflowTests(unittest.TestCase):
         for node in state["nodes"].values():
             node["registered"] = False
 
-        result, state = run_lifecycle("install_kuber.yml", state=state)
+        result, state = run_lifecycle("install_kube.yml", state=state)
         self.assert_success(result)
         self.assertNotIn("simulated-join-token", result.stdout + result.stderr)
         self.assertNotIn("simulated-certificate-key", result.stdout + result.stderr)
@@ -292,15 +292,15 @@ class LifecycleWorkflowTests(unittest.TestCase):
                 "/usr/bin/kubeadm": True, "/etc/kubernetes/admin.conf": True,
                 "/etc/kubernetes/kubelet.conf": True, "/etc/cni/net.d/05-cilium.conflist": True,
                 "/etc/cni/net.d/unrelated.conf": True, "/etc/kubernetes/kubeadm-config.yaml": True,
-                "/home/debian/.kube/ansible-kuber.conf": True, "/home/debian/.kube/config": True,
+                "/home/debian/.kube/ansible-kube.conf": True, "/home/debian/.kube/config": True,
                 "/home/debian/.kube/cache/other-cluster": True,
             }
-        result, state = run_lifecycle("reset_kuber.yml", state=state, variables={"kube_reset_confirm": "true"})
+        result, state = run_lifecycle("reset_kube.yml", state=state, variables={"kube_reset_confirm": "true"})
         self.assert_success(result)
         resets = [event["host"] for event in state["events"] if event.get("argv", [])[:2] == ["kubeadm", "reset"]]
         self.assertEqual(resets, [HOSTS[3], HOSTS[1], HOSTS[2], HOSTS[0]])
         for node in state["nodes"].values():
-            self.assertNotIn("/home/debian/.kube/ansible-kuber.conf", node["files"])
+            self.assertNotIn("/home/debian/.kube/ansible-kube.conf", node["files"])
             self.assertNotIn("/etc/cni/net.d/05-cilium.conflist", node["files"])
             self.assertIn("/home/debian/.kube/config", node["files"])
             self.assertIn("/home/debian/.kube/cache/other-cluster", node["files"])
@@ -309,13 +309,13 @@ class LifecycleWorkflowTests(unittest.TestCase):
     def test_reset_requires_explicit_confirmation_before_cleanup(self):
         for variables in ({}, {"kube_reset_confirm": "false"}):
             with self.subTest(variables=variables):
-                result, state = run_lifecycle("reset_kuber.yml", variables=variables)
+                result, state = run_lifecycle("reset_kube.yml", variables=variables)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("kube_reset_confirm=true", result.stdout)
                 self.assertEqual(state["events"], [])
 
     def test_reset_rejects_a_partial_inventory_selection_before_cleanup(self):
-        result, state = run_lifecycle("reset_kuber.yml", limit=HOSTS[3], variables={"kube_reset_confirm": True})
+        result, state = run_lifecycle("reset_kube.yml", limit=HOSTS[3], variables={"kube_reset_confirm": True})
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("without --limit", result.stdout)
         self.assertEqual(state["events"], [])

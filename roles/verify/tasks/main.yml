@@ -85,6 +85,6 @@
         - (verify_api_version.stdout | from_json).serverVersion.gitVersion == 'v' + kube_version
 
     - name: Exercise DNS and pod connectivity in a temporary Cilium test namespace
-      ansible.builtin.command: cilium connectivity test --test-namespace=ansible-kuber-connectivity
+      ansible.builtin.command: cilium connectivity test --test-namespace=ansible-kube-connectivity
       when: kube_verify_connectivity | default(false) | bool
       changed_when: true

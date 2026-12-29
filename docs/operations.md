@@ -7,7 +7,7 @@ Only the upgrade playbook supports selecting individual hosts with `--limit`.
 
 ## Local access
 
-The installer saves the administrator kubeconfig as `~/.kube/ansible-kuber.conf`
+The installer saves the administrator kubeconfig as `~/.kube/ansible-kube.conf`
 on the first control plane and preserves the user's existing `~/.kube/config`.
 This file grants cluster administrator access. To use it on the controller,
 replace the example SSH destination with your first control plane.
@@ -15,7 +15,7 @@ replace the example SSH destination with your first control plane.
 ```bash
 mkdir -p artifacts
 chmod 700 artifacts
-scp debian@192.168.1.101:.kube/ansible-kuber.conf artifacts/admin.kubeconfig
+scp debian@192.168.1.101:.kube/ansible-kube.conf artifacts/admin.kubeconfig
 chmod 600 artifacts/admin.kubeconfig
 KUBECONFIG=artifacts/admin.kubeconfig kubectl config get-contexts
 KUBECONFIG=artifacts/admin.kubeconfig kubectl get nodes -o wide
@@ -74,7 +74,7 @@ restart kubelet and wait for the node to be Ready at the target version.
 Successful runs uncordon all selected nodes, including any you cordoned manually.
 
 The first control plane records a completed `kubeadm upgrade apply` in the
-`ansible-kuber/cluster-upgrade-version` node annotation. Reruns check this
+`ansible-kube/cluster-upgrade-version` node annotation. Reruns check this
 marker and the cluster configuration before repeating that step.
 
 With `--limit`, later control planes require the first one to have reached
@@ -130,14 +130,14 @@ Plan a separate migration or rebuild a disposable lab to change networking modes
 ## Reset boundaries
 
 Reset requires the complete inventory and explicit confirmation. Review
-`ansible-playbook reset_kuber.yml --list-hosts` first. Only run
-`ansible-playbook reset_kuber.yml -e kube_reset_confirm=true` on a disposable
+`ansible-playbook reset_kube.yml --list-hosts` first. Only run
+`ansible-playbook reset_kube.yml -e kube_reset_confirm=true` on a disposable
 cluster.
 
 Reset starts with workers, then processes the additional control planes one at
 a time, leaving the first control plane for last. It invokes `kubeadm reset` when
 kubeadm is installed and removes the managed kubeadm configuration, the project's
-Cilium CNI configuration files, and the user's `~/.kube/ansible-kuber.conf` file.
+Cilium CNI configuration files, and the user's `~/.kube/ansible-kube.conf` file.
 It preserves installed packages, containerd, unrelated CNI configuration and
 other kubeconfigs. Legacy `~/.kube/config` files created by older repository
 versions are preserved. Remove or update obsolete cluster entries separately.

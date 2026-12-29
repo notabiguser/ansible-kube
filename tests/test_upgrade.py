@@ -53,7 +53,7 @@ class UpgradeWorkflowTests(unittest.TestCase):
         variables = {"kube_version": "1.36.1", "upgrade_node_ready_retries": 2, "upgrade_node_ready_delay": 0}
         if target is not None:
             variables["kube_upgrade_version"] = target
-        return run_playbook("upgrade_kuber.yml", simulator="upgrade", inventory=inventory,
+        return run_playbook("upgrade_kube.yml", simulator="upgrade", inventory=inventory,
                             variables=variables, state=state, limit=limit)
 
     def assert_success(self, result):
@@ -153,7 +153,7 @@ class UpgradeWorkflowTests(unittest.TestCase):
         ):
             with self.subTest(host=host, change=change):
                 state = initial_state("1.36.1")
-                state["nodes"][HOSTS[0]]["annotations"] = {"ansible-kuber/cluster-upgrade-version": "1.36.1"}
+                state["nodes"][HOSTS[0]]["annotations"] = {"ansible-kube/cluster-upgrade-version": "1.36.1"}
                 state["nodes"][host].update(change)
                 result, blocked = self.run_upgrade(state, limit=HOSTS[3])
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
@@ -166,7 +166,7 @@ class UpgradeWorkflowTests(unittest.TestCase):
         result, failed = self.run_upgrade(state)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertEqual(failed["cluster_version"], "1.36.1")
-        self.assertNotIn("ansible-kuber/cluster-upgrade-version", failed["nodes"][HOSTS[0]].get("annotations", {}))
+        self.assertNotIn("ansible-kube/cluster-upgrade-version", failed["nodes"][HOSTS[0]].get("annotations", {}))
         failed["fail_apply_after_config"] = False
         failed["events"] = []
 
@@ -182,7 +182,7 @@ class UpgradeWorkflowTests(unittest.TestCase):
 
     def test_completed_cluster_apply_is_not_repeated_during_worker_recovery(self):
         state = initial_state("1.36.1")
-        state["nodes"][HOSTS[0]]["annotations"] = {"ansible-kuber/cluster-upgrade-version": "1.36.1"}
+        state["nodes"][HOSTS[0]]["annotations"] = {"ansible-kube/cluster-upgrade-version": "1.36.1"}
         state["nodes"][HOSTS[3]].update(ready=False, cordoned=True, running="1.35.1")
         result, recovered = self.run_upgrade(state)
         self.assert_success(result)

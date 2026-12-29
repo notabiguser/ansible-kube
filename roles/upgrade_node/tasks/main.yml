@@ -75,7 +75,7 @@
     upgrade_node_cluster_apply_completed: >-
       {{ upgrade_node_cluster_version == kube_upgrade_version
          and ((upgrade_node_registered.stdout | from_json).metadata.annotations | default({}))
-             .get('ansible-kuber/cluster-upgrade-version', '') == kube_upgrade_version }}
+             .get('ansible-kube/cluster-upgrade-version', '') == kube_upgrade_version }}
 
 - name: Reject downgrades and skipped minor versions
   ansible.builtin.assert:
@@ -154,7 +154,7 @@
         that:
           - >-
             upgrade_node_prerequisite_index != 0 or
-            (item.metadata.annotations | default({})).get('ansible-kuber/cluster-upgrade-version') == kube_upgrade_version
+            (item.metadata.annotations | default({})).get('ansible-kube/cluster-upgrade-version') == kube_upgrade_version
           - item.status.nodeInfo.kubeletVersion == 'v' + kube_upgrade_version
           - >-
             item.status.conditions | selectattr('type', 'equalto', 'Ready')
@@ -208,7 +208,7 @@
         - name: Record the completed cluster upgrade
           ansible.builtin.command: >-
             kubectl annotate node {{ upgrade_node_name }}
-            ansible-kuber/cluster-upgrade-version={{ kube_upgrade_version }} --overwrite
+            ansible-kube/cluster-upgrade-version={{ kube_upgrade_version }} --overwrite
           environment:
             KUBECONFIG: /etc/kubernetes/admin.conf
           changed_when: true

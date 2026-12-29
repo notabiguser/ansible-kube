@@ -67,7 +67,7 @@
       block:
         - name: Create the protected download cache
           ansible.builtin.file:
-            path: /var/cache/ansible-kuber
+            path: /var/cache/ansible-kube
             state: directory
             owner: root
             group: root
@@ -77,14 +77,14 @@
           ansible.builtin.get_url:
             url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz"
             checksum: "sha256:https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz.sha256sum"
-            dest: "/var/cache/ansible-kuber/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
+            dest: "/var/cache/ansible-kube/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
             owner: root
             group: root
             mode: "0644"
 
         - name: Install the verified Cilium CLI binary
           ansible.builtin.unarchive:
-            src: "/var/cache/ansible-kuber/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
+            src: "/var/cache/ansible-kube/cilium-cli-{{ cilium_cli_version }}-amd64.tar.gz"
             dest: /usr/local/bin
             remote_src: true
             owner: root

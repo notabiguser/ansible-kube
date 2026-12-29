@@ -1,4 +1,4 @@
-# ansible-kuber
+# ansible-kube
 
 Build a Kubernetes lab on Debian 13 with Ansible and kubeadm. The
 [example inventory](inventory/hosts.ini.example) has three control plane nodes
@@ -44,7 +44,7 @@ cp inventory/hosts.ini.example inventory/hosts.local.ini
    override the name Kubernetes uses.
 
 ```bash
-ansible-playbook install_kuber.yml
+ansible-playbook install_kube.yml
 ```
 
 Ansible validates the inventory, prepares [containerd 1.7](https://packages.debian.org/trixie/containerd)
@@ -67,7 +67,7 @@ test DNS and pod traffic with temporary workloads, run
 `ansible-playbook verify.yml -e kube_verify_connectivity=true`.
 
 On the first control plane, the SSH user can inspect the nodes with
-`kubectl --kubeconfig="$HOME/.kube/ansible-kuber.conf" get nodes -o wide`.
+`kubectl --kubeconfig="$HOME/.kube/ansible-kube.conf" get nodes -o wide`.
 See [local access](docs/operations.md#local-access) to use kubectl or
 [Flux](https://github.com/notabiguser/flux-infra-layer) from the controller.
 
@@ -80,10 +80,10 @@ This example upgrades Kubernetes from `1.36.7` to `1.36.8`. Skip it if your
 cluster already runs `1.36.8` or later.
 
 ```bash
-ansible-playbook upgrade_kuber.yml -e kube_upgrade_version=1.36.8
+ansible-playbook upgrade_kube.yml -e kube_upgrade_version=1.36.8
 ```
 
-Rerunning `upgrade_kuber.yml` with the same target still drains nodes and
+Rerunning `upgrade_kube.yml` with the same target still drains nodes and
 restarts kubelet. Use the same target to
 [resume an interrupted upgrade](docs/operations.md#kubernetes-upgrade-recovery).
 
@@ -95,7 +95,7 @@ Upgrade [Cilium separately](docs/operations.md#cilium-upgrades).
 and confirm the target inventory before running this command on a disposable lab.
 
 ```bash
-ansible-playbook reset_kuber.yml -e kube_reset_confirm=true
+ansible-playbook reset_kube.yml -e kube_reset_confirm=true
 ```
 
 ## Development

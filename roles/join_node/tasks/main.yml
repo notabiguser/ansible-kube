@@ -23,7 +23,7 @@
     that:
       - join_node_version.stdout | trim == 'v' + kube_version
       - join_node_primary_version.stdout | trim == 'v' + kube_version
-    fail_msg: Use the same kubeadm version on every node. Run upgrade_kuber.yml for version changes.
+    fail_msg: Use the same kubeadm version on every node. Run upgrade_kube.yml for version changes.
 
 - name: Validate an existing registration
   when: join_node_kubelet_conf.stat.exists
